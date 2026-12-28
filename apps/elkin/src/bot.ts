@@ -9,32 +9,20 @@ import {
   syncGuildSlashCommands,
   type BotRuntimeState,
 } from "./commands.ts";
-import { reconcileMembers, shouldAssignMiembro } from "./reconcile.ts";
+import {
+  reconcileMembers,
+  resolveAutoRoleId,
+  shouldAssignAutoRole,
+} from "./reconcile.ts";
 import { createShutdownController } from "./shutdown.ts";
 
-const MIEMBRO_REASON = "elkin auto-assign miembro";
+const AUTO_ROLE_REASON = "elkin auto-assign role";
 
-function resolveAutoRoleId(guild: Guild): string | undefined {
-  const explicitId = process.env.DISCORD_MIEMBRO_ROLE_ID?.trim();
-  if (explicitId) {
-    return guild.roles.cache.has(explicitId) ? explicitId : undefined;
-  }
-
-  const targetName = (
-    process.env.ELKIN_AUTO_ROLE_NAME?.trim() || "miembro"
-  ).toLowerCase();
-  const matches = [...guild.roles.cache.values()].filter(
-    (r) => r.name.toLowerCase() === targetName,
-  );
-  if (matches.length === 1 && matches[0]) {
-    return matches[0].id;
-  }
-  if (matches.length > 1) {
-    console.warn(
-      `guild ${guild.id} has multiple "${targetName}" roles; set DISCORD_MIEMBRO_ROLE_ID`,
-    );
-  }
-  return undefined;
+function resolveGuildAutoRoleId(guild: Guild): string | undefined {
+  return resolveAutoRoleId({
+    id: guild.id,
+    roles: [...guild.roles.cache.values()],
+  });
 }
 
 export async function runBot(explicitGuildId?: string): Promise<void> {
@@ -87,10 +75,10 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
 
       try {
         await guild.roles.fetch();
-        const miembroRoleId = resolveAutoRoleId(guild);
-        if (!miembroRoleId) {
+        const autoRoleId = resolveGuildAutoRoleId(guild);
+        if (!autoRoleId) {
           console.warn(
-            `skipping startup miembro sweep in ${guild.name} (${guild.id}): role not found`,
+            `skipping startup auto-role sweep in ${guild.name} (${guild.id}): role not found`,
           );
           continue;
         }
@@ -107,11 +95,14 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
 
         const summary = await reconcileMembers(
           snapshots,
-          miembroRoleId,
+          autoRoleId,
           async (memberId, roleId) => {
             const member = fetched.get(memberId);
             if (!member) return;
-            await member.roles.add(roleId, `${MIEMBRO_REASON} (startup sweep)`);
+            await member.roles.add(
+              roleId,
+              `${AUTO_ROLE_REASON} (startup sweep)`,
+            );
           },
         );
 
@@ -123,44 +114,43 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
         };
 
         console.log(
-          `startup miembro sweep: checked=${summary.checked} assigned=${summary.assigned.length} failed=${summary.failed.length}`,
+          `startup auto-role sweep: checked=${summary.checked} assigned=${summary.assigned.length} failed=${summary.failed.length}`,
         );
         for (const fail of summary.failed) {
           console.error(
-            `startup miembro sweep failed for ${fail.id}: ${fail.error}`,
+            `startup auto-role sweep failed for ${fail.id}: ${fail.error}`,
           );
         }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        console.error(`startup miembro sweep error: ${message}`);
+        console.error(`startup auto-role sweep error: ${message}`);
       }
     }
   });
 
   client.on(Events.GuildMemberAdd, async (member) => {
     if (configuredGuildId && member.guild.id !== configuredGuildId) return;
-    const miembroRoleId = resolveAutoRoleId(member.guild);
-    if (!miembroRoleId) return;
+    const autoRoleId = resolveGuildAutoRoleId(member.guild);
+    if (!autoRoleId) return;
 
-    const eligible = shouldAssignMiembro(
-      {
-        id: member.id,
-        username: member.user.username,
-        isBot: member.user.bot,
-        pending: member.pending,
-        guildId: member.guild.id,
-        roleIds: [...member.roles.cache.keys()],
-      },
-      miembroRoleId,
-    );
+    const eligible = shouldAssignAutoRole({
+      id: member.id,
+      username: member.user.username,
+      isBot: member.user.bot,
+      pending: member.pending,
+      guildId: member.guild.id,
+      roleIds: [...member.roles.cache.keys()],
+    });
     if (!eligible) return;
 
     try {
-      await member.roles.add(miembroRoleId, `${MIEMBRO_REASON} on join`);
-      console.log(`assigned miembro to ${member.user.username} (${member.id})`);
+      await member.roles.add(autoRoleId, `${AUTO_ROLE_REASON} on join`);
+      console.log(
+        `assigned auto-role to ${member.user.username} (${member.id})`,
+      );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error(`failed to assign miembro to ${member.id}: ${message}`);
+      console.error(`failed to assign auto-role to ${member.id}: ${message}`);
     }
   });
 

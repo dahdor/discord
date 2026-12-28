@@ -57,7 +57,7 @@ function makeFixture(): { config: ServerConfig; live: LiveGuildSnapshot } {
       explicitContentFilter: GuildExplicitContentFilter.AllMembers,
       defaultMessageNotifications:
         GuildDefaultMessageNotifications.OnlyMentions,
-      preferredLocale: Locale.SpanishLATAM,
+      preferredLocale: Locale.EnglishUS,
       afkChannelId: null,
       afkTimeout: 300,
       systemChannelId: "200000000000000002",
@@ -132,7 +132,7 @@ function makeFixture(): { config: ServerConfig; live: LiveGuildSnapshot } {
     default_message_notifications:
       GuildDefaultMessageNotifications.OnlyMentions,
     explicit_content_filter: GuildExplicitContentFilter.AllMembers,
-    preferred_locale: Locale.SpanishLATAM,
+    preferred_locale: Locale.EnglishUS,
     safety_alerts_channel_id: null,
   } as unknown as APIGuild;
 
