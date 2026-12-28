@@ -1,62 +1,65 @@
 # dahdor/discord
 
-Bun workspace for `elkin`: a unified Discord Gateway bot, global operator CLI, and non-destructive declarative server-as-code engine.
+`elkin` is a Discord bot, operator CLI, and declarative server sync tool built with Bun.
 
 ## Layout
 
-- **`packages/core` (`@dahdor/discord-core`)** — Server-agnostic Discord engine: typed diff/plan/apply sync on `@discordjs/rest` + `discord-api-types`, human-friendly channel resolution (`general/chat`, `clips`, or Snowflake), multi-source secret/guild resolution, and `elkin` brand tokens.
-- **`apps/elkin` (`@dahdor/elkin`)** — Single `elkin` binary/CLI handling:
-  - Always-on Gateway bot (`elkin run`): online presence, real-time + startup `miembro` reconciliation, bounded graceful shutdown, and admin slash commands (`/say`, `/embed`, `/status`).
-  - Operator commands (`elkin status`, `elkin say`, `elkin embed`, `elkin commands sync`) usable from any directory.
-  - Declarative server-as-code (`elkin server pull|plan|apply|onboarding-clear`).
-- **`server.ts`** — Declarative server state for the `dahdor` guild (validated by `tests/server-config.test.ts`).
-- **`assets/elkin/`** — Optically centered vector marks and `1024x1024` avatars.
+- `packages/core` (`@dahdor/discord-core`): server-agnostic REST client, diff/plan/apply engine, channel path resolution (`general/chat`, `clips`, or Snowflake ID), config resolution, and embed helpers.
+- `apps/elkin` (`@dahdor/elkin`): CLI and Gateway bot binary (`elkin`).
+- `server.ts`: declarative state for the `dahdor` guild, checked by `tests/server-config.test.ts`.
+- `assets/elkin/`: SVG marks and 1024x1024 avatars.
 
-## Safety Guardrails
+## Bot behavior
 
-- **In-place edits by Snowflake ID:** Renaming or moving a channel sends `PATCH /channels/{id}`, preserving message history.
-- **No automatic deletes:** `apply` never calls `DELETE` on channels or roles. Resources present on Discord but absent from `server.ts` are surfaced as unmanaged warnings in `plan`.
-- **Role hierarchy check:** Roles at or above `elkin`'s highest role are skipped rather than triggering `403` errors.
+`elkin run` connects to the Discord Gateway with online presence, registers admin slash commands (`/say`, `/embed`, `/status`), and assigns the configured auto-role on startup and on member join.
 
-## Local CLI Setup
+Auto-role assignment only targets non-bot, non-pending members who have no roles besides `@everyone`. Configure the role with `ELKIN_AUTO_ROLE_ID` or `ELKIN_AUTO_ROLE_NAME` (defaults to `member`; set `ELKIN_AUTO_ROLE_NAME=miembro` for the `dahdor` guild).
 
-Compile and install the native Bun 1.5 AOT CLI (`--aot --no-compile-runtime`, ~15 MiB, ~35 ms startup) into `~/.local/bin/elkin`:
+## Sync guardrails
+
+- Updates bind by Snowflake ID, so renaming or moving a channel sends `PATCH /channels/{id}` and keeps message history.
+- `elkin server apply` never deletes roles, channels, categories, or AutoMod rules. Live resources missing from `server.ts` appear as unmanaged warnings in `plan`.
+- Roles at or above the bot's highest role are skipped instead of failing with `403`.
+
+## Setup
+
+Install dependencies and compile the local AOT CLI into `~/.local/bin/elkin`:
 
 ```bash
 bun install
 bun run install:local
 ```
 
-(Alternatively, for live edits without rebuilding, run `cd apps/elkin && bun link`.)
+For live edits without rebuilding, run `cd apps/elkin && bun link`.
 
-Provide the bot token via any of (checked in order):
+Provide the bot token through any of these sources, checked in order:
 
-1. `DISCORD_TOKEN` env var (or `.env` in cwd)
-2. `DISCORD_TOKEN_FILE` env var
+1. `DISCORD_TOKEN` environment variable (or `.env` in the working directory)
+2. `DISCORD_TOKEN_FILE` environment variable
 3. `$CREDENTIALS_DIRECTORY/discord_token` (systemd `LoadCredential`)
-4. `~/.config/elkin/token` (for global CLI usage from any directory)
+4. `~/.config/elkin/token`
 
-When `elkin` is in a single guild, `guildId` is auto-detected automatically (override with `--guild <id>`, `DISCORD_GUILD_ID`, or `~/.config/elkin/config.json`).
+When the bot belongs to one guild, `elkin` resolves the guild ID from the API. Override it with `--guild <id>`, `DISCORD_GUILD_ID`, or `guildId` in `~/.config/elkin/config.json`.
 
 ## Usage
 
 ```bash
-# Everyday operator commands (from any directory)
+# Operator commands
 elkin status
-elkin say general/chat "hola"
-elkin embed privado/staff "Heads up" "Maintenance tonight"
+elkin say general/chat "hello"
+elkin embed staff/alerts "Heads up" "Maintenance tonight"
 elkin commands sync
 
-# Declarative server-as-code (auto-discovers server.ts)
+# Server-as-code (discovers server.ts upward from cwd)
 elkin server check
 elkin server plan
 elkin server apply
 elkin server pull --out snapshot.json
 
-# Always-on Gateway bot
+# Gateway bot
 elkin run
 
-# Development & native AOT build
-bun run verify     # format, lint, typecheck, unit tests
-bun run build:aot  # compile native Bun 1.5 AOT binary (--aot --trim)
+# Development
+bun run verify     # format, lint, typecheck, tests, hygiene scan
+bun run build:aot  # standalone AOT binary at dist/elkin
 ```

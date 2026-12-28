@@ -87,7 +87,8 @@ export const SLASH_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
     },
     {
       name: "status",
-      description: "Show elkin runtime status, memory, and miembro sweep stats",
+      description:
+        "Show elkin runtime status, memory, and auto-role sweep stats",
       default_member_permissions: ADMIN_ONLY,
     },
   ];

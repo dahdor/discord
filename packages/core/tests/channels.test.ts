@@ -27,7 +27,7 @@ const CHANNELS: LiveChannel[] = [
   },
   {
     id: "200000000000000001",
-    name: "┆🔒・privado",
+    name: "┆🔒・private",
     type: ChannelType.GuildCategory,
   },
   {
@@ -47,7 +47,7 @@ const CHANNELS: LiveChannel[] = [
 describe("channel name resolution", () => {
   test("strips decorative prefixes when normalizing category names", () => {
     expect(normalizeDiscordName("┊🌐・general")).toBe("general");
-    expect(normalizeDiscordName("┆🔒・privado")).toBe("privado");
+    expect(normalizeDiscordName("┆🔒・private")).toBe("private");
     expect(normalizeDiscordName("chat")).toBe("chat");
   });
 
@@ -60,19 +60,19 @@ describe("channel name resolution", () => {
     expect(resolveChannel(CHANNELS, "general/chat").id).toBe(
       "100000000000000002",
     );
-    expect(resolveChannel(CHANNELS, "privado/chat").id).toBe(
+    expect(resolveChannel(CHANNELS, "private/chat").id).toBe(
       "200000000000000002",
     );
   });
 
   test("rejects ambiguous bare names with actionable category/channel suggestions", () => {
     expect(() => resolveChannel(CHANNELS, "chat")).toThrow(
-      /general\/chat, privado\/chat/,
+      /general\/chat, private\/chat/,
     );
   });
 
   test("formats normalized category/channel paths", () => {
     expect(formatChannelPath(CHANNELS, CHANNELS[1]!)).toBe("general/chat");
-    expect(formatChannelPath(CHANNELS, CHANNELS[5]!)).toBe("privado/staff");
+    expect(formatChannelPath(CHANNELS, CHANNELS[5]!)).toBe("private/staff");
   });
 });
