@@ -6,7 +6,7 @@ Bun workspace containing declarative server-as-code, the operator CLI, and the `
 
 - **`packages/core` (`@dahdor/discord-core`)** — Single source of truth for `SERVER_CONFIG` (Snowflake IDs, roles, channels, permissions, AutoMod), `BRAND` tokens, secret resolution (`DISCORD_TOKEN`, `DISCORD_TOKEN_FILE`, or systemd `CREDENTIALS_DIRECTORY/discord_token`), and the non-destructive diff/sync engine on `@discordjs/rest` + `discord-api-types`.
 - **`apps/cli` (`@dahdor/discord-cli`)** — Stateless server-as-code and ops CLI (`status`, `pull`, `plan`, `apply`, `onboarding:clear`, `say`, `embed`).
-- **`apps/elkin` (`@dahdor/elkin`)** — Always-on `discord.js` Gateway bot compiled via `bun build --compile` into a standalone Linux x64 binary (`elkin`) for a hardened Debian 13 LXC. Handles live online presence, real-time `miembro` auto-assignment on join, and startup member reconciliation to catch joins missed during outages.
+- **`apps/elkin` (`@dahdor/elkin`)** — Always-on `discord.js` Gateway bot compiled via `bun build --compile` into a standalone Linux x64 binary (`elkin`). Handles live online presence, real-time `miembro` auto-assignment on join, and startup member reconciliation to catch joins missed during outages.
 - **`assets/elkin/`** — Optically centered vector marks and `1024x1024` avatars.
 
 ## Safety Guardrails
