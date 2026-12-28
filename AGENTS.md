@@ -6,8 +6,8 @@ This repository is **public**. Never commit anything private or identifying — 
 
 ## Server-as-Code
 
-1. Declare permanent server state in `packages/core/src/server.ts`, bound to each existing resource's Discord Snowflake `id` so renames and moves issue in-place `PATCH` updates.
-2. Run `bun run server:plan` before `bun run server:apply` and inspect every planned diff.
+1. Declare permanent server state in root `server.ts`, bound to each existing resource's Discord Snowflake `id` so renames and moves issue in-place `PATCH` updates. Keep `packages/core` server-agnostic.
+2. Run `elkin server plan` (or `bun run server:plan`) before `apply` and inspect every planned diff.
 3. Keep `apply` strictly non-destructive (no automatic channel or role deletion); confirm explicitly with Diego before deleting any channel with message history.
 4. Run `bun run verify` before opening any PR.
 

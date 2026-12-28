@@ -19,6 +19,8 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": [
+    "server.ts",
+    "tests",
     "packages/*/src",
     "packages/*/tests",
     "apps/*/src",

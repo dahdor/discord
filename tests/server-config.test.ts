@@ -4,7 +4,7 @@ import {
   OverwriteType,
   PermissionFlagsBits,
 } from "discord-api-types/v10";
-import { ROLE_IDS, SERVER_CONFIG } from "../src/server.ts";
+import { ROLE_IDS, SERVER_CONFIG } from "../server.ts";
 
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 

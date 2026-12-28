@@ -5,8 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/server.ts",
     "./brand": "./src/brand.ts",
+    "./channels": "./src/channels.ts",
     "./env": "./src/env.ts",
     "./diff": "./src/diff.ts",
     "./sync": "./src/sync.ts"

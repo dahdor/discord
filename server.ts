@@ -1,9 +1,13 @@
 import {
+  bits,
+  type OverwriteConfig,
+  type ServerConfig,
+} from "@dahdor/discord-core";
+import {
   ChannelType,
   OverwriteType,
   PermissionFlagsBits,
 } from "discord-api-types/v10";
-import { bits, type OverwriteConfig, type ServerConfig } from "./types.ts";
 
 export const GUILD_ID = "1135372963101822976";
 
@@ -273,3 +277,5 @@ export const SERVER_CONFIG: ServerConfig = {
     },
   ],
 };
+
+export default SERVER_CONFIG;
