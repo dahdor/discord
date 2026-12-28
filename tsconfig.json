@@ -20,6 +20,7 @@
   },
   "include": [
     "server.ts",
+    "scripts",
     "tests",
     "packages/*/src",
     "packages/*/tests",

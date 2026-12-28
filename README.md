@@ -20,12 +20,14 @@ Bun workspace for `elkin`: a unified Discord Gateway bot, global operator CLI, a
 
 ## Local CLI Setup
 
-Install the global `elkin` command on `PATH` (uses your installed `bun`, instant edits):
+Compile and install the native Bun 1.5 AOT CLI (`--aot --no-compile-runtime`, ~15 MiB, ~35 ms startup) into `~/.local/bin/elkin`:
 
 ```bash
 bun install
-bun --cwd apps/elkin link
+bun run install:local
 ```
+
+(Alternatively, for live edits without rebuilding, run `cd apps/elkin && bun link`.)
 
 Provide the bot token via any of (checked in order):
 
