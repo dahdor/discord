@@ -1,6 +1,7 @@
 import { loadEnv, ROLE_IDS, SERVER_CONFIG } from "@dahdor/discord-core";
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { reconcileMembers, shouldAssignMiembro } from "./reconcile.ts";
+import { createShutdownController } from "./shutdown.ts";
 
 const MIEMBRO_REASON = "elkin auto-assign miembro";
 
@@ -22,23 +23,13 @@ async function main(): Promise<void> {
     },
   });
 
-  let shuttingDown = false;
-  const shutdown = (reason: string, exitCode: number): void => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    console.log(`shutting down elkin (${reason})...`);
-    client
-      .destroy()
-      .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        console.error(`client destroy error: ${message}`);
-      })
-      .finally(() => {
-        process.exit(exitCode);
-      });
-  };
+  const shutdown = createShutdownController({
+    destroy: () => client.destroy(),
+    exit: (code) => process.exit(code),
+  });
 
   client.once(Events.ClientReady, async (readyClient) => {
+    if (shutdown.isShuttingDown()) return;
     console.log(
       `elkin online as ${readyClient.user.tag} (${readyClient.user.id})`,
     );
@@ -115,13 +106,16 @@ async function main(): Promise<void> {
     console.error(
       `discord shard ${shardId} disconnected (code=${closeEvent.code}, reason=${closeEvent.reason || "none"})`,
     );
-    shutdown(`shard_disconnect:${closeEvent.code}`, 1);
+    shutdown.trigger(`shard_disconnect:${closeEvent.code}`, 1);
   });
 
-  process.once("SIGINT", () => shutdown("SIGINT", 0));
-  process.once("SIGTERM", () => shutdown("SIGTERM", 0));
+  process.once("SIGINT", () => shutdown.trigger("SIGINT", 0));
+  process.once("SIGTERM", () => shutdown.trigger("SIGTERM", 0));
 
   await client.login(env.token);
+  if (shutdown.isShuttingDown()) {
+    await client.destroy().catch(() => {});
+  }
 }
 
 await main().catch((err: unknown) => {
