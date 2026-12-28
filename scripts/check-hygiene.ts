@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, resolve } from "node:path";
 
 export interface HygieneFinding {
@@ -25,10 +25,11 @@ const SKIP_FILES = new Set(["scripts/check-hygiene.ts"]);
 
 const IPV4_RE =
   /(?<![.\d])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![.\d])/g;
-const TS_NET_RE = /\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ts\.net\b/gi;
+const TS_NET_RE =
+  /(?<![a-z0-9-])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ts\.net(?![a-z0-9-])/gi;
 const MEMBER_OVERWRITE_RE = /\bOverwriteType\.Member\b/g;
 const DISCORD_TOKEN_RE =
-  /\b[MN][A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}\b/g;
+  /(?<![A-Za-z0-9_-])[MNO][A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}(?![A-Za-z0-9_-])/g;
 const GITHUB_PAT_RE =
   /\b(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b/g;
 
@@ -110,11 +111,14 @@ export function scanContent(file: string, content: string): HygieneFinding[] {
 }
 
 export function scanTrackedRepo(repoRoot: string): HygieneFinding[] {
-  const proc = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: repoRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const proc = Bun.spawnSync(
+    ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    {
+      cwd: repoRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   if (proc.exitCode !== 0) {
     const stderr = new TextDecoder().decode(proc.stderr).trim();
     throw new Error(
@@ -122,10 +126,12 @@ export function scanTrackedRepo(repoRoot: string): HygieneFinding[] {
     );
   }
 
-  const files = new TextDecoder()
-    .decode(proc.stdout)
-    .split("\0")
-    .filter((f) => f.length > 0);
+  const files = new Set(
+    new TextDecoder()
+      .decode(proc.stdout)
+      .split("\0")
+      .filter((f) => f.length > 0),
+  );
 
   const findings: HygieneFinding[] = [];
   for (const relPath of files) {
@@ -134,7 +140,7 @@ export function scanTrackedRepo(repoRoot: string): HygieneFinding[] {
     if (SKIP_EXTENSIONS.has(extname(normalized).toLowerCase())) continue;
 
     const absPath = resolve(repoRoot, relPath);
-    if (!existsSync(absPath)) continue;
+    if (!existsSync(absPath) || !statSync(absPath).isFile()) continue;
     const buf = readFileSync(absPath);
     if (buf.includes(0)) continue;
 

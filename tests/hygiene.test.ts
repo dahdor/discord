@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { scanContent } from "../scripts/check-hygiene.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { scanContent, scanTrackedRepo } from "../scripts/check-hygiene.ts";
 
 describe("public-repo hygiene scanner", () => {
   test("passes on clean public content and public IPs", () => {
@@ -38,17 +41,61 @@ describe("public-repo hygiene scanner", () => {
       "b".repeat(6),
       "c".repeat(30),
     ].join(".");
+    const fakeDiscordO = [
+      `O${"d".repeat(24)}`,
+      "e".repeat(6),
+      `${"f".repeat(26)}-`,
+    ].join(".");
     const fakePat = ["ghp", "x".repeat(36)].join("_");
 
-    const sample = [tsDomain, memberOw, fakeDiscord, fakePat].join("\n");
+    const sample = [
+      tsDomain,
+      `${tsDomain}-docs`,
+      memberOw,
+      fakeDiscord,
+      fakeDiscordO,
+      fakePat,
+    ].join("\n");
     const findings = scanContent("leak.ts", sample);
     expect(findings.map((f) => f.rule)).toEqual([
       "tailnet-domain",
       "member-overwrite",
       "discord-token",
+      "discord-token",
       "github-pat",
     ]);
     expect(findings[2]?.snippet).toBe("<redacted>");
     expect(findings[3]?.snippet).toBe("<redacted>");
+    expect(findings[4]?.snippet).toBe("<redacted>");
+  });
+
+  test("scanTrackedRepo scans untracked non-ignored files while respecting .gitignore", () => {
+    const dir = mkdtempSync(join(tmpdir(), "elkin-hygiene-"));
+    try {
+      const init = Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
+      expect(init.exitCode).toBe(0);
+
+      writeFileSync(join(dir, ".gitignore"), ".env\n");
+      writeFileSync(
+        join(dir, ".env"),
+        `HOST=${["192", "168", "1", "10"].join(".")}\n`,
+      );
+      writeFileSync(
+        join(dir, "untracked.md"),
+        `leak: ${["100", "64", "0", "9"].join(".")}\n`,
+      );
+
+      const findings = scanTrackedRepo(dir);
+      expect(findings).toEqual([
+        {
+          file: "untracked.md",
+          line: 1,
+          rule: "private-ipv4",
+          snippet: ["100", "64", "0", "9"].join("."),
+        },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
