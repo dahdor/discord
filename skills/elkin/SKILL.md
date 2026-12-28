@@ -27,6 +27,15 @@ Read `AGENTS.md` before editing anything in `dahdor/elkin` — it owns public-re
   4. When changing `dahdor/elkin` itself, run `bun run verify` until every check passes, then open a PR.
 - **Beyond `elkin` CLI** (member role assignment, moderation, reading chat/audit logs, invites, emojis): run a one-off Bun script importing `createRestClient` + `requireDiscordToken` from `@dahdor/discord-core` in a `dahdor/elkin` checkout (or `fetch` Discord's v10 REST API with the token from `elkin --help`), or add a subcommand to `apps/elkin`. Hand back any action targeting roles at or above `elkin`'s highest role, or requiring owner permissions, for manual action in Discord.
 
+## RBAC conventions
+
+- **Baseline on `@everyone`:** keep baseline member permissions on `@everyone` as the single source of truth; give cosmetic, rank, tag, and bot-separator roles `permissions: []` so they cannot silently bypass baseline restrictions.
+- **Additive moderator delta:** scope moderator roles to moderation permissions above `@everyone` only, and reserve `ManageWebhooks` for admin roles.
+- **Scoped slash commands:** leave `UseApplicationCommands` off `@everyone` when slash commands belong only in dedicated command channels, and grant `allow: ["UseApplicationCommands"]` on those channels.
+- **Read-only channels:** configure read-only info categories and channels with `deny` overwrites only, relying on `@everyone` for `ViewChannel` and `ReadMessageHistory`.
+- **Role-gated private channels:** follow Discord's private-channel convention (`@everyone` denies `ViewChannel` and `Connect`; allowed roles grant `ViewChannel` and `Connect`) using role overwrites (`type: 0`), never individual user IDs (`type: 1`).
+- **Hoisting `elkin`:** keep `elkin`'s operational permissions on Discord's managed bot role, and hoist it with a dedicated `permissions: []` cosmetic bot role.
+
 ## Guardrails
 
 - **Confirm before one-way actions:** get explicit user confirmation before posting messages or embeds (`say`/`embed`), deleting channels or roles (especially anything with message history), or moderating members (timeout/kick/ban).
