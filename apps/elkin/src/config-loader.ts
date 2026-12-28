@@ -9,6 +9,9 @@ const DEFAULT_CONFIG_FILENAMES = [
   "server.json",
 ];
 
+const EVAL_CONFIG_SCRIPT =
+  'import { pathToFileURL } from "node:url"; const mod = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(JSON.stringify(mod.default ?? mod.SERVER_CONFIG ?? null));';
+
 export function findServerConfigPath(
   explicitPath?: string,
   cwd: string = process.cwd(),
@@ -51,6 +54,36 @@ function isServerConfig(value: unknown): value is ServerConfig {
   );
 }
 
+export function loadModuleViaBunSubprocess(configPath: string): unknown {
+  const bunBin = Bun.which("bun");
+  if (!bunBin) {
+    throw new Error(
+      `Cannot load TypeScript config ${configPath} from a compiled binary without bun on PATH; install bun or use a server.json config.`,
+    );
+  }
+  const proc = Bun.spawnSync([bunBin, "-e", EVAL_CONFIG_SCRIPT, configPath], {
+    cwd: dirname(configPath),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (proc.exitCode !== 0) {
+    const stderr = new TextDecoder().decode(proc.stderr).trim();
+    throw new Error(
+      `Failed to evaluate ${configPath}: ${stderr || `exit ${proc.exitCode}`}`,
+    );
+  }
+  const stdout = new TextDecoder().decode(proc.stdout).trim();
+  return JSON.parse(stdout) as unknown;
+}
+
+function isCompiledImportBoundaryError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    message.includes("compiled into this executable") ||
+    message.includes("~BUN")
+  );
+}
+
 export async function loadServerConfig(
   explicitPath?: string,
   cwd: string = process.cwd(),
@@ -62,11 +95,18 @@ export async function loadServerConfig(
   if (ext === ".json") {
     loaded = JSON.parse(readFileSync(configPath, "utf8")) as unknown;
   } else {
-    const mod = (await import(pathToFileURL(configPath).href)) as Record<
-      string,
-      unknown
-    >;
-    loaded = mod.default ?? mod.SERVER_CONFIG;
+    try {
+      const mod = (await import(pathToFileURL(configPath).href)) as Record<
+        string,
+        unknown
+      >;
+      loaded = mod.default ?? mod.SERVER_CONFIG;
+    } catch (err: unknown) {
+      if (!isCompiledImportBoundaryError(err)) {
+        throw err;
+      }
+      loaded = loadModuleViaBunSubprocess(configPath);
+    }
   }
 
   if (!isServerConfig(loaded)) {

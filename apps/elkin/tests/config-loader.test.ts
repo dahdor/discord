@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   findServerConfigPath,
+  loadModuleViaBunSubprocess,
   loadServerConfig,
 } from "../src/config-loader.ts";
 
@@ -16,6 +17,14 @@ describe("server config loader", () => {
 
     const loaded = await loadServerConfig(undefined, nested);
     expect(loaded.config.guildId).toBe("1135372963101822976");
+  });
+
+  test("evaluates root server.ts via bun subprocess fallback (used by AOT binaries)", () => {
+    const repoRoot = join(import.meta.dir, "..", "..", "..");
+    const evaluated = loadModuleViaBunSubprocess(
+      join(repoRoot, "server.ts"),
+    ) as { guildId: string };
+    expect(evaluated.guildId).toBe("1135372963101822976");
   });
 
   test("loads JSON server configs directly", async () => {
