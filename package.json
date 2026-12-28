@@ -1,0 +1,23 @@
+{
+  "name": "dahdor-discord",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "server:pull": "bun apps/cli/src/index.ts pull",
+    "server:plan": "bun apps/cli/src/index.ts plan",
+    "server:apply": "bun apps/cli/src/index.ts apply",
+    "cli": "bun apps/cli/src/index.ts",
+    "elkin": "bun apps/elkin/src/index.ts",
+    "build:elkin": "bun build apps/elkin/src/index.ts --compile --outfile dist/elkin",
+    "build:elkin:linux": "bun build apps/elkin/src/index.ts --compile --target=bun-linux-x64 --outfile dist/elkin-linux-x64",
+    "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}
