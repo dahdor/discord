@@ -22,22 +22,22 @@ export interface AutoRoleLookupGuild {
 
 export const DEFAULT_AUTO_ROLE_NAME = "member";
 
-export function resolveAutoRoleId(
+const SNOWFLAKE_RE = /^\d{17,20}$/;
+
+function lookupRoleBySpec(
   guild: AutoRoleLookupGuild,
-  env: Record<string, string | undefined> = process.env,
-  warn: (message: string) => void = console.warn,
+  spec: string,
+  warn: (message: string) => void,
 ): Snowflake | undefined {
-  const explicitId = env.ELKIN_AUTO_ROLE_ID?.trim();
-  if (explicitId) {
-    if (explicitId === guild.id) return undefined;
-    return guild.roles.some((r) => r.id === explicitId)
-      ? explicitId
-      : undefined;
+  const trimmed = spec.trim();
+  if (!trimmed) return undefined;
+
+  if (SNOWFLAKE_RE.test(trimmed)) {
+    if (trimmed === guild.id) return undefined;
+    return guild.roles.some((r) => r.id === trimmed) ? trimmed : undefined;
   }
 
-  const targetName = (
-    env.ELKIN_AUTO_ROLE_NAME?.trim() || DEFAULT_AUTO_ROLE_NAME
-  ).toLowerCase();
+  const targetName = trimmed.toLowerCase();
   const matches = guild.roles.filter(
     (r) => r.id !== guild.id && r.name.toLowerCase() === targetName,
   );
@@ -46,10 +46,34 @@ export function resolveAutoRoleId(
   }
   if (matches.length > 1) {
     warn(
-      `guild ${guild.id} has multiple "${targetName}" roles; set ELKIN_AUTO_ROLE_ID`,
+      `guild ${guild.id} has multiple "${targetName}" roles; specify the role Snowflake ID`,
     );
   }
   return undefined;
+}
+
+export function resolveAutoRoleId(
+  guild: AutoRoleLookupGuild,
+  env: Record<string, string | undefined> = process.env,
+  warn: (message: string) => void = console.warn,
+  configuredAutoRole?: string | null,
+): Snowflake | undefined {
+  // Explicit null disables auto-role for this guild (e.g. Community servers with native Onboarding)
+  if (configuredAutoRole === null) {
+    return undefined;
+  }
+
+  if (typeof configuredAutoRole === "string") {
+    return lookupRoleBySpec(guild, configuredAutoRole, warn);
+  }
+
+  const explicitId = env.ELKIN_AUTO_ROLE_ID?.trim();
+  if (explicitId) {
+    return lookupRoleBySpec(guild, explicitId, warn);
+  }
+
+  const targetName = env.ELKIN_AUTO_ROLE_NAME?.trim() || DEFAULT_AUTO_ROLE_NAME;
+  return lookupRoleBySpec(guild, targetName, warn);
 }
 
 /**

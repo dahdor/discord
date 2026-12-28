@@ -1,27 +1,47 @@
-import { existsSync, readFileSync } from "node:fs";
+import {
+  loadUserConfig,
+  type GuildBotConfig,
+  type ServerConfig,
+} from "@dahdor/discord-core";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ServerConfig } from "@dahdor/discord-core";
 
 const DEFAULT_CONFIG_FILENAMES = [
+  "server.json",
   "server.ts",
   "elkin.server.ts",
-  "server.json",
 ];
 
 const EVAL_CONFIG_SCRIPT =
   'import { pathToFileURL } from "node:url"; const mod = await import(pathToFileURL(process.argv[1]).href); process.stdout.write(JSON.stringify(mod.default ?? mod.SERVER_CONFIG ?? null));';
 
 export function findServerConfigPath(
-  explicitPath?: string,
+  explicitPathOrAlias?: string,
   cwd: string = process.cwd(),
+  env: Record<string, string | undefined> = process.env,
+  homeDir?: string,
 ): string {
-  if (explicitPath) {
-    const resolved = resolve(cwd, explicitPath);
-    if (!existsSync(resolved)) {
-      throw new Error(`Server config file not found: ${resolved}`);
+  if (explicitPathOrAlias) {
+    // 1. Check registered guild alias first if it doesn't look like an explicit path on disk
+    const asPath = resolve(cwd, explicitPathOrAlias);
+    if (existsSync(asPath)) return asPath;
+
+    const userConfig = loadUserConfig(env, { homeDir });
+    const profile = userConfig.guilds?.[explicitPathOrAlias];
+    if (profile?.config) {
+      const profilePath = resolve(profile.config);
+      if (!existsSync(profilePath)) {
+        throw new Error(
+          `Config file for guild alias "${explicitPathOrAlias}" not found: ${profilePath}`,
+        );
+      }
+      return profilePath;
     }
-    return resolved;
+
+    throw new Error(
+      `Server config file or alias not found: ${explicitPathOrAlias}`,
+    );
   }
 
   let dir = resolve(cwd);
@@ -35,8 +55,17 @@ export function findServerConfigPath(
     dir = parent;
   }
 
+  // Fallback to default guild profile's config path in ~/.config/elkin/config.json
+  const userConfig = loadUserConfig(env, { homeDir });
+  if (userConfig.default) {
+    const defProfile = userConfig.guilds?.[userConfig.default];
+    if (defProfile?.config && existsSync(resolve(defProfile.config))) {
+      return resolve(defProfile.config);
+    }
+  }
+
   throw new Error(
-    `No server config found (looked for ${DEFAULT_CONFIG_FILENAMES.join(", ")} from ${cwd}). Pass --config <path>.`,
+    `No server config found (looked for ${DEFAULT_CONFIG_FILENAMES.join(", ")} from ${cwd}). Pass --config <path> or a registered guild alias.`,
   );
 }
 
@@ -58,7 +87,7 @@ export function loadModuleViaBunSubprocess(configPath: string): unknown {
   const bunBin = Bun.which("bun");
   if (!bunBin) {
     throw new Error(
-      `Cannot load TypeScript config ${configPath} from a compiled binary without bun on PATH; install bun or use a server.json config.`,
+      `Cannot load TypeScript config ${configPath} from a compiled binary without bun on PATH; install bun or use a .json config.`,
     );
   }
   const proc = Bun.spawnSync([bunBin, "-e", EVAL_CONFIG_SCRIPT, configPath], {
@@ -85,10 +114,17 @@ function isCompiledImportBoundaryError(err: unknown): boolean {
 }
 
 export async function loadServerConfig(
-  explicitPath?: string,
+  explicitPathOrAlias?: string,
   cwd: string = process.cwd(),
+  env: Record<string, string | undefined> = process.env,
+  homeDir?: string,
 ): Promise<{ path: string; config: ServerConfig }> {
-  const configPath = findServerConfigPath(explicitPath, cwd);
+  const configPath = findServerConfigPath(
+    explicitPathOrAlias,
+    cwd,
+    env,
+    homeDir,
+  );
   const ext = extname(configPath).toLowerCase();
 
   let loaded: unknown;
@@ -116,4 +152,83 @@ export async function loadServerConfig(
   }
 
   return { path: configPath, config: loaded };
+}
+
+export async function loadGuildConfigsFromDir(
+  dirPath: string,
+): Promise<Array<{ path: string; config: ServerConfig }>> {
+  const resolved = resolve(dirPath);
+  if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+    throw new Error(`Configs directory not found: ${resolved}`);
+  }
+  const entries = readdirSync(resolved)
+    .filter((f) => f.endsWith(".json") || f.endsWith(".ts"))
+    .sort();
+
+  const configs: Array<{ path: string; config: ServerConfig }> = [];
+  for (const name of entries) {
+    const full = join(resolved, name);
+    if (!statSync(full).isFile()) continue;
+    configs.push(await loadServerConfig(full));
+  }
+  return configs;
+}
+
+function mergeBotConfig(
+  base: GuildBotConfig | undefined,
+  override: GuildBotConfig | undefined,
+): GuildBotConfig {
+  return {
+    embedColor: override?.embedColor ?? base?.embedColor,
+    autoRole:
+      override?.autoRole !== undefined ? override.autoRole : base?.autoRole,
+    logChannel:
+      override?.logChannel !== undefined
+        ? override.logChannel
+        : base?.logChannel,
+    inviteLogChannel:
+      override?.inviteLogChannel !== undefined
+        ? override.inviteLogChannel
+        : base?.inviteLogChannel,
+  };
+}
+
+/**
+ * Resolves per-guild runtime bot settings from:
+ * 1. Explicit `--configs <dir>` directory (or `ELKIN_CONFIGS_DIR` env var)
+ * 2. Registered guild profiles in `~/.config/elkin/config.json` (and their referenced config files)
+ */
+export async function loadRuntimeGuildBotConfigs(
+  configsDir?: string,
+  env: Record<string, string | undefined> = process.env,
+  homeDir?: string,
+): Promise<Map<string, GuildBotConfig>> {
+  const byGuild = new Map<string, GuildBotConfig>();
+
+  // First load registered user config profiles + any config files they point to
+  const userConfig = loadUserConfig(env, { homeDir });
+  for (const profile of Object.values(userConfig.guilds ?? {})) {
+    let fileBot: GuildBotConfig | undefined;
+    if (profile.config && existsSync(resolve(profile.config))) {
+      try {
+        const loaded = await loadServerConfig(profile.config);
+        fileBot = loaded.config.bot;
+      } catch {
+        // Non-fatal if a referenced file isn't readable on this host
+      }
+    }
+    byGuild.set(profile.guildId, mergeBotConfig(fileBot, profile));
+  }
+
+  // Then overlay configs from --configs <dir> or ELKIN_CONFIGS_DIR
+  const dir = configsDir?.trim() || env.ELKIN_CONFIGS_DIR?.trim();
+  if (dir) {
+    const loadedConfigs = await loadGuildConfigsFromDir(dir);
+    for (const { config } of loadedConfigs) {
+      const existing = byGuild.get(config.guildId);
+      byGuild.set(config.guildId, mergeBotConfig(existing, config.bot));
+    }
+  }
+
+  return byGuild;
 }

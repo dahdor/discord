@@ -10,6 +10,7 @@ import type {
   OverwriteType,
   Snowflake,
 } from "discord-api-types/v10";
+import type { PermissionSpec } from "./permissions.ts";
 
 export type ManagedChannelType =
   | ChannelType.GuildText
@@ -31,20 +32,21 @@ export interface LiveGuildSnapshot {
 }
 
 export interface OverwriteConfig {
-  /** Role name from config.roles, "@everyone", or a Snowflake ID (when type is Member or raw ID). */
+  /** Role name from config.roles, "@everyone", or a Snowflake ID. */
   target: string;
   type: OverwriteType;
-  allow?: string;
-  deny?: string;
+  allow?: PermissionSpec;
+  deny?: PermissionSpec;
 }
 
 export interface RoleConfig {
   id?: Snowflake;
   name: string;
-  color: number;
+  /** Numeric RGB (0xRRGGBB) or "#RRGGBB" hex string (0 for default/no color). */
+  color: number | string;
   hoist: boolean;
   mentionable: boolean;
-  permissions: string;
+  permissions: PermissionSpec;
 }
 
 export interface CategoryConfig {
@@ -90,8 +92,21 @@ export interface GuildSettingsConfig {
   safetyAlertsChannelId: Snowflake | null;
 }
 
+export interface GuildBotConfig {
+  /** Default embed accent color (e.g. "#7E162B" or 0x7e162b). */
+  embedColor?: string | number;
+  /** Auto-role name or Snowflake ID assigned on join; null/omitted disables auto-role. */
+  autoRole?: string | null;
+  /** Channel query (e.g. "staff/logs" or ID) for message edit/delete audit logs. */
+  logChannel?: string | null;
+  /** Channel query (e.g. "invitaciones" or ID) for join/leave + invite attribution logs. */
+  inviteLogChannel?: string | null;
+}
+
 export interface ServerConfig {
+  $schema?: string;
   guildId: Snowflake;
+  bot?: GuildBotConfig;
   settings: GuildSettingsConfig;
   roles: RoleConfig[];
   categories: CategoryConfig[];

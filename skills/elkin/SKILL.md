@@ -1,23 +1,30 @@
 ---
 name: elkin
-description: "Discord (elkin CLI / dahdor/discord): inspect guild state, post messages or embeds, sync slash commands, edit declarative channels/roles/permissions/AutoMod, or moderate members, assign roles, and read logs."
+description: "Discord (elkin CLI / dahdor/elkin): inspect guild state, post messages or embeds, sync slash commands, edit declarative channels/roles/permissions/AutoMod, or moderate members, assign roles, and read logs."
 ---
 
 # elkin
 
-Run `elkin --help` for commands, flags, and token lookup order. If `elkin` is not on `PATH` on the current device, run from a `dahdor/discord` checkout via `bun run elkin -- <args>` (or install locally with `bun run install:local`).
+Run `elkin --help` for commands, flags, and token lookup order. If `elkin` is not on `PATH` on the current device, run from a `dahdor/elkin` checkout via `bun run elkin -- <args>` (or install locally with `bun run install:local`).
 
-Read `AGENTS.md` before editing anything in `dahdor/discord` — it owns public-repo hygiene, Snowflake ID binding, and embed `brand.ts` rules.
+Read `AGENTS.md` before editing anything in `dahdor/elkin` — it owns public-repo hygiene, Snowflake ID binding, and embed `brand.ts` rules.
+
+## Onboarding & multi-guild aliases
+
+- **Authenticate:** `elkin auth login` (or `--stdin` / `--token`) verifies the bot token and saves it to `~/.config/elkin/token`.
+- **Discover servers:** `elkin guilds` lists registered aliases from `~/.config/elkin/config.json` alongside joined Discord guilds.
+- **Bootstrap a server:** `elkin server init -g <guild-id> --name <alias> --out <file.json> [--color <#hex>]` exports live state with human-readable permissions, hex colors, a per-guild `bot` block (`embedColor`, `autoRole`, `logChannel`, `inviteLogChannel`), and registers the alias.
+- **Target guilds:** pass `-g <alias|id>` on operator commands (`status`, `say`, `embed`, `commands sync`), pass an alias or `--config <file>` on `server` commands, and pass `--configs <dir>` (or `ELKIN_CONFIGS_DIR`) on `elkin run`.
 
 ## Pick the path
 
-- **Live inspection & bot ops** (guild status, snapshot dumps, slash command sync, posting): run `elkin` directly from any directory.
+- **Live inspection & bot ops** (guild status, snapshot dumps, slash command sync, posting): run `elkin` directly from any directory. Use `--color <#hex>` on `elkin embed` (or the `color` option on `/embed`) to override the guild's default `bot.embedColor`.
 - **Permanent server structure** (guild settings, roles, categories, channels, permission overwrites, AutoMod):
-  1. Edit `server.ts` on a branch in `dahdor/discord`.
-  2. Run `elkin server check` and `elkin server plan`, and inspect every planned diff (unmanaged live resources surface as warnings rather than deletes).
-  3. Run `elkin server apply`.
-  4. Run `bun run verify` until every check passes, then open a PR.
-- **Beyond `elkin` CLI** (member role assignment, moderation, reading chat/audit logs, invites, emojis): run a one-off Bun script importing `createRestClient` + `requireDiscordToken` from `@dahdor/discord-core` in a `dahdor/discord` checkout (or `fetch` Discord's v10 REST API with the token from `elkin --help`), or add a subcommand to `apps/elkin`. Hand back any action targeting roles at or above `elkin`'s highest role, or requiring owner permissions, for manual action in Discord.
+  1. Edit the guild's declarative JSON/TS config (keep private configs outside `dahdor/elkin`).
+  2. Run `elkin server check <alias>` and `elkin server plan <alias>`, and inspect every planned diff (unmanaged live resources surface as warnings rather than deletes).
+  3. Run `elkin server apply <alias>`.
+  4. When changing `dahdor/elkin` itself, run `bun run verify` until every check passes, then open a PR.
+- **Beyond `elkin` CLI** (member role assignment, moderation, reading chat/audit logs, invites, emojis): run a one-off Bun script importing `createRestClient` + `requireDiscordToken` from `@dahdor/discord-core` in a `dahdor/elkin` checkout (or `fetch` Discord's v10 REST API with the token from `elkin --help`), or add a subcommand to `apps/elkin`. Hand back any action targeting roles at or above `elkin`'s highest role, or requiring owner permissions, for manual action in Discord.
 
 ## Guardrails
 
