@@ -14,6 +14,7 @@ Read `AGENTS.md` before editing anything in `dahdor/elkin` — it owns public-re
 - **Authenticate:** `elkin auth login` (or `--stdin` / `--token`) verifies the bot token and saves it to `~/.config/elkin/token`.
 - **Discover servers:** `elkin guilds` lists registered aliases from `~/.config/elkin/config.json` alongside joined Discord guilds.
 - **Bootstrap a server:** `elkin server init -g <guild-id> --name <alias> --out <file.json> [--color <#hex>]` exports live state with human-readable permissions, hex colors, a per-guild `bot` block (`embedColor`, `autoRole`, `logChannel`, `inviteLogChannel`), and registers the alias.
+- **Opt-in logging:** set `bot.logChannel` (channel path or Snowflake ID) for message edit/delete audit logs and `bot.inviteLogChannel` for member join/leave + invite attribution logs. `elkin run` requests `GuildMessages` + `MessageContent` only when at least one guild sets `logChannel` (requires the **Message Content** privileged intent enabled in the Discord Developer Portal), and requests `GuildInvites` only when at least one guild sets `inviteLogChannel` (requires **Manage Server** to fetch guild invites).
 - **Target guilds:** pass `-g <alias|id>` on operator commands (`status`, `say`, `embed`, `commands sync`), pass an alias or `--config <file>` on `server` commands, and pass `--configs <dir>` (or `ELKIN_CONFIGS_DIR`) on `elkin run`.
 
 ## Pick the path
