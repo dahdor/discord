@@ -79,6 +79,7 @@ function printHelp(): void {
       "  elkin commands sync [--guild <id>]        Register or refresh /say, /embed, and /status slash commands",
       "",
       "Server-as-Code:",
+      "  elkin server check [--config <file>]                Load and validate declarative server config offline",
       "  elkin server plan [--config <file>] [--exit-code]   Diff declarative config against live Discord",
       "  elkin server apply [--config <file>]                Apply safe creates and in-place updates (never deletes)",
       "  elkin server pull [--out <file>] [--guild <id>]     Dump live guild snapshot JSON",
@@ -108,6 +109,15 @@ async function main(): Promise<void> {
 
   if (cmd === "run") {
     await runBot(guildFlag);
+    return;
+  }
+
+  if (cmd === "server" && positional[1] === "check") {
+    const configFlag = getStringFlag(flags, "--config");
+    const { path, config } = await loadServerConfig(configFlag);
+    console.log(
+      `server config ok: ${path} (guild ${config.guildId}, ${config.roles.length} roles, ${config.categories.length} categories, ${config.channels.length} channels)`,
+    );
     return;
   }
 
@@ -269,7 +279,7 @@ async function main(): Promise<void> {
     }
 
     throw new Error(
-      `Unknown server subcommand: ${sub ?? "(none)"}. Expected pull, plan, apply, or onboarding-clear.`,
+      `Unknown server subcommand: ${sub ?? "(none)"}. Expected check, pull, plan, apply, or onboarding-clear.`,
     );
   }
 

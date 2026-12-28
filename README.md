@@ -48,6 +48,7 @@ elkin embed privado/staff "Heads up" "Maintenance tonight"
 elkin commands sync
 
 # Declarative server-as-code (auto-discovers server.ts)
+elkin server check
 elkin server plan
 elkin server apply
 elkin server pull --out snapshot.json
