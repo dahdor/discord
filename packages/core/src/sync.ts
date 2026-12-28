@@ -4,6 +4,7 @@ import {
   type APIAutoModerationRule,
   type APIGuild,
   type APIGuildOnboarding,
+  type APIPartialGuild,
   type APIRole,
   type APIUser,
   type Snowflake,
@@ -14,6 +15,31 @@ const AUDIT_REASON = "elkin server-as-code sync";
 
 export function createRestClient(token: string): REST {
   return new REST({ version: "10" }).setToken(token);
+}
+
+export async function fetchBotGuilds(rest: REST): Promise<APIPartialGuild[]> {
+  return (await rest.get(Routes.userGuilds())) as APIPartialGuild[];
+}
+
+export async function resolveGuildId(
+  rest: REST,
+  configuredGuildId?: string,
+): Promise<Snowflake> {
+  if (configuredGuildId) return configuredGuildId;
+
+  const guilds = await fetchBotGuilds(rest);
+  if (guilds.length === 1 && guilds[0]) {
+    return guilds[0].id;
+  }
+  if (guilds.length === 0) {
+    throw new Error(
+      "Bot is not a member of any guild. Invite it to a server or pass --guild <id>.",
+    );
+  }
+  const summary = guilds.map((g) => `${g.name} (${g.id})`).join(", ");
+  throw new Error(
+    `Bot is in multiple guilds (${summary}). Specify --guild <id> or set DISCORD_GUILD_ID.`,
+  );
 }
 
 export async function fetchLiveSnapshot(

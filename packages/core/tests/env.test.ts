@@ -1,23 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  loadEnv,
   requireDiscordToken,
+  resolveConfiguredGuildId,
   resolveDiscordToken,
 } from "../src/env.ts";
-import { GUILD_ID } from "../src/server.ts";
 
-describe("resolveDiscordToken / loadEnv", () => {
-  test("reads direct DISCORD_TOKEN env var first", () => {
+describe("env & user config resolution", () => {
+  test("prefers DISCORD_TOKEN over file sources", () => {
     expect(resolveDiscordToken({ DISCORD_TOKEN: "  direct-tok  " })).toBe(
       "direct-tok",
     );
   });
 
-  test("boots with only systemd CREDENTIALS_DIRECTORY/discord_token and defaults guildId", () => {
-    const dir = mkdtempSync(join(tmpdir(), "elkin-env-"));
+  test("reads DISCORD_TOKEN_FILE and systemd CREDENTIALS_DIRECTORY/discord_token", () => {
+    const dir = mkdtempSync(join(tmpdir(), "elkin-env-test-"));
     try {
       const tokenPath = join(dir, "discord_token");
       writeFileSync(tokenPath, "file-tok\n", "utf8");
@@ -28,21 +27,43 @@ describe("resolveDiscordToken / loadEnv", () => {
       expect(requireDiscordToken({ CREDENTIALS_DIRECTORY: dir })).toBe(
         "file-tok",
       );
-
-      const loaded = loadEnv({ CREDENTIALS_DIRECTORY: dir });
-      expect(loaded).toEqual({ token: "file-tok", guildId: GUILD_ID });
-
-      const overridden = loadEnv({
-        CREDENTIALS_DIRECTORY: dir,
-        DISCORD_GUILD_ID: "999999999999999999",
-      });
-      expect(overridden.guildId).toBe("999999999999999999");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
+  test("falls back to ~/.config/elkin/token and ~/.config/elkin/config.json", () => {
+    const home = mkdtempSync(join(tmpdir(), "elkin-home-test-"));
+    try {
+      const configDir = join(home, ".config", "elkin");
+      mkdirSync(configDir, { recursive: true });
+      writeFileSync(join(configDir, "token"), "user-tok\n", "utf8");
+      writeFileSync(
+        join(configDir, "config.json"),
+        JSON.stringify({ guildId: "1135372963101822976" }),
+        "utf8",
+      );
+
+      expect(resolveDiscordToken({}, { homeDir: home })).toBe("user-tok");
+      expect(resolveConfiguredGuildId({}, undefined, { homeDir: home })).toBe(
+        "1135372963101822976",
+      );
+      expect(
+        resolveConfiguredGuildId({}, "999999999999999999", { homeDir: home }),
+      ).toBe("999999999999999999");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("throws cleanly when token is absent", () => {
-    expect(() => loadEnv({})).toThrow(/Missing Discord token/);
+    const home = mkdtempSync(join(tmpdir(), "elkin-empty-test-"));
+    try {
+      expect(() => requireDiscordToken({}, { homeDir: home })).toThrow(
+        /Missing Discord token/,
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
