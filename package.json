@@ -14,6 +14,7 @@
     "server:apply": "bun apps/elkin/src/index.ts server apply",
     "build:aot": "bun build apps/elkin/src/index.ts --compile --aot --trim --aot-allow-code-from-disk --outfile dist/elkin",
     "build:linux": "bun build apps/elkin/src/index.ts --compile --target=bun-linux-x64 --trim --outfile dist/elkin-linux-x64",
+    "install:local": "bun scripts/install-local.ts",
     "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun test"
   },
   "dependencies": {
