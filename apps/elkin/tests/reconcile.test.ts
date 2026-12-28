@@ -44,6 +44,57 @@ describe("resolveAutoRoleId", () => {
     );
   });
 
+  test("disables auto-role when configuredAutoRole is explicitly null", () => {
+    const guild = {
+      id: GUILD_ID,
+      roles: [
+        { id: GUILD_ID, name: "@everyone" },
+        { id: MEMBER_ROLE_ID, name: "member" },
+      ],
+    };
+
+    expect(
+      resolveAutoRoleId(
+        guild,
+        {
+          ELKIN_AUTO_ROLE_ID: MEMBER_ROLE_ID,
+          ELKIN_AUTO_ROLE_NAME: "member",
+        },
+        console.warn,
+        null,
+      ),
+    ).toBe(undefined);
+  });
+
+  test("prefers per-guild configuredAutoRole (name or Snowflake ID) over env vars", () => {
+    const guild = {
+      id: GUILD_ID,
+      roles: [
+        { id: GUILD_ID, name: "@everyone" },
+        { id: MEMBER_ROLE_ID, name: "verified" },
+        { id: STAFF_ROLE_ID, name: "member" },
+      ],
+    };
+
+    expect(
+      resolveAutoRoleId(
+        guild,
+        { ELKIN_AUTO_ROLE_NAME: "member" },
+        console.warn,
+        "verified",
+      ),
+    ).toBe(MEMBER_ROLE_ID);
+
+    expect(
+      resolveAutoRoleId(
+        guild,
+        { ELKIN_AUTO_ROLE_NAME: "member" },
+        console.warn,
+        MEMBER_ROLE_ID,
+      ),
+    ).toBe(MEMBER_ROLE_ID);
+  });
+
   test("warns and skips when multiple roles share the target name", () => {
     const warnings: string[] = [];
     const guild = {
@@ -61,7 +112,7 @@ describe("resolveAutoRoleId", () => {
       }),
     ).toBe(undefined);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("ELKIN_AUTO_ROLE_ID");
+    expect(warnings[0]).toContain("Snowflake ID");
   });
 });
 

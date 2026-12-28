@@ -1,0 +1,405 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/dahdor/elkin/main/schema/server.schema.json",
+  "title": "elkin ServerConfig",
+  "description": "Declarative Discord server configuration managed by elkin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "guildId",
+    "settings",
+    "roles",
+    "categories",
+    "channels",
+    "automod"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema URI for editor validation and autocompletion."
+    },
+    "guildId": {
+      "$ref": "#/$defs/snowflake",
+      "description": "Discord guild Snowflake ID."
+    },
+    "bot": {
+      "$ref": "#/$defs/guildBotConfig"
+    },
+    "settings": {
+      "$ref": "#/$defs/guildSettings"
+    },
+    "roles": {
+      "type": "array",
+      "description": "Managed roles in this guild.",
+      "items": {
+        "$ref": "#/$defs/roleConfig"
+      }
+    },
+    "categories": {
+      "type": "array",
+      "description": "Managed channel categories.",
+      "items": {
+        "$ref": "#/$defs/categoryConfig"
+      }
+    },
+    "channels": {
+      "type": "array",
+      "description": "Managed text, announcement, voice, stage, forum, and media channels.",
+      "items": {
+        "$ref": "#/$defs/channelConfig"
+      }
+    },
+    "automod": {
+      "type": "array",
+      "description": "Managed AutoMod rules (updated in-place by Snowflake ID).",
+      "items": {
+        "$ref": "#/$defs/autoModRuleConfig"
+      }
+    }
+  },
+  "$defs": {
+    "snowflake": {
+      "type": "string",
+      "pattern": "^\\d{17,20}$"
+    },
+    "colorValue": {
+      "description": "RGB color as a #RRGGBB (or 0xRRGGBB) hex string, \"0\", or integer 0..16777215.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16777215
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:0|(?:#|0x)?[0-9a-fA-F]{6})$"
+        }
+      ]
+    },
+    "permissionName": {
+      "type": "string",
+      "enum": [
+        "AddReactions",
+        "Administrator",
+        "AttachFiles",
+        "BanMembers",
+        "BypassSlowmode",
+        "ChangeNickname",
+        "Connect",
+        "CreateEvents",
+        "CreateGuildExpressions",
+        "CreateInstantInvite",
+        "CreatePrivateThreads",
+        "CreatePublicThreads",
+        "DeafenMembers",
+        "EmbedLinks",
+        "KickMembers",
+        "ManageChannels",
+        "ManageEmojisAndStickers",
+        "ManageEvents",
+        "ManageGuild",
+        "ManageGuildExpressions",
+        "ManageMessages",
+        "ManageNicknames",
+        "ManageRoles",
+        "ManageThreads",
+        "ManageWebhooks",
+        "MentionEveryone",
+        "ModerateMembers",
+        "MoveMembers",
+        "MuteMembers",
+        "PinMessages",
+        "PrioritySpeaker",
+        "ReadMessageHistory",
+        "RequestToSpeak",
+        "SendMessages",
+        "SendMessagesInThreads",
+        "SendPolls",
+        "SendTTSMessages",
+        "SendVoiceMessages",
+        "SetVoiceChannelStatus",
+        "Speak",
+        "Stream",
+        "UseApplicationCommands",
+        "UseEmbeddedActivities",
+        "UseExternalApps",
+        "UseExternalEmojis",
+        "UseExternalSounds",
+        "UseExternalStickers",
+        "UseSoundboard",
+        "UseVAD",
+        "ViewAuditLog",
+        "ViewChannel",
+        "ViewCreatorMonetizationAnalytics",
+        "ViewGuildInsights"
+      ]
+    },
+    "permissionSpec": {
+      "description": "Human-readable Discord permission names, a single permission name, or a decimal bitmask string.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/permissionName"
+          },
+          "uniqueItems": true
+        },
+        {
+          "$ref": "#/$defs/permissionName"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\d+$"
+        }
+      ]
+    },
+    "guildBotConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-guild elkin runtime bot behavior.",
+      "properties": {
+        "embedColor": {
+          "$ref": "#/$defs/colorValue",
+          "description": "Default embed accent color for this guild."
+        },
+        "autoRole": {
+          "type": ["string", "null"],
+          "description": "Role name or Snowflake ID assigned to new members without roles; null or omitted disables auto-role."
+        },
+        "logChannel": {
+          "type": ["string", "null"],
+          "description": "Channel path (e.g. staff/logs) or Snowflake ID for audit logs."
+        },
+        "inviteLogChannel": {
+          "type": ["string", "null"],
+          "description": "Channel path or Snowflake ID for join/leave and invite logs."
+        }
+      }
+    },
+    "guildSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description",
+        "verificationLevel",
+        "explicitContentFilter",
+        "defaultMessageNotifications",
+        "preferredLocale",
+        "afkChannelId",
+        "afkTimeout",
+        "systemChannelId",
+        "systemChannelFlags",
+        "safetyAlertsChannelId"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "description": {
+          "type": ["string", "null"],
+          "maxLength": 120
+        },
+        "verificationLevel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "explicitContentFilter": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "defaultMessageNotifications": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "preferredLocale": {
+          "type": "string",
+          "minLength": 2
+        },
+        "afkChannelId": {
+          "oneOf": [{ "$ref": "#/$defs/snowflake" }, { "type": "null" }]
+        },
+        "afkTimeout": {
+          "type": "integer",
+          "enum": [60, 300, 900, 1800, 3600]
+        },
+        "systemChannelId": {
+          "oneOf": [{ "$ref": "#/$defs/snowflake" }, { "type": "null" }]
+        },
+        "systemChannelFlags": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "safetyAlertsChannelId": {
+          "oneOf": [{ "$ref": "#/$defs/snowflake" }, { "type": "null" }]
+        }
+      }
+    },
+    "overwriteConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "type"],
+      "properties": {
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Role name from config.roles, \"@everyone\", or a Snowflake ID."
+        },
+        "type": {
+          "type": "integer",
+          "enum": [0, 1],
+          "description": "Discord overwrite target type (0 = role, 1 = member; use 0 for public configs)."
+        },
+        "allow": {
+          "$ref": "#/$defs/permissionSpec"
+        },
+        "deny": {
+          "$ref": "#/$defs/permissionSpec"
+        }
+      }
+    },
+    "roleConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "color", "hoist", "mentionable", "permissions"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snowflake"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "color": {
+          "$ref": "#/$defs/colorValue"
+        },
+        "hoist": {
+          "type": "boolean"
+        },
+        "mentionable": {
+          "type": "boolean"
+        },
+        "permissions": {
+          "$ref": "#/$defs/permissionSpec"
+        }
+      }
+    },
+    "categoryConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "position"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snowflake"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overwrites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/overwriteConfig"
+          }
+        }
+      }
+    },
+    "channelConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "position"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snowflake"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "type": {
+          "type": "integer",
+          "enum": [0, 2, 5, 13, 15, 16],
+          "description": "Discord ChannelType: 0=Text, 2=Voice, 5=Announcement, 13=Stage, 15=Forum, 16=Media."
+        },
+        "category": {
+          "type": ["string", "null"],
+          "description": "Parent category name from config.categories, or null for top-level."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "topic": {
+          "type": ["string", "null"],
+          "maxLength": 1024
+        },
+        "nsfw": {
+          "type": "boolean"
+        },
+        "rateLimitPerUser": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 21600
+        },
+        "bitrate": {
+          "type": "integer",
+          "minimum": 8000,
+          "maximum": 384000
+        },
+        "userLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        },
+        "overwrites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/overwriteConfig"
+          }
+        }
+      }
+    },
+    "autoModRuleConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "enabled"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/snowflake"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "exemptRoles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snowflake"
+          }
+        },
+        "exemptChannels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snowflake"
+          }
+        }
+      }
+    }
+  }
+}

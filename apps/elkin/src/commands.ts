@@ -1,4 +1,8 @@
-import { elkinEmbed } from "@dahdor/discord-core";
+import {
+  elkinEmbed,
+  parseColor,
+  type GuildBotConfig,
+} from "@dahdor/discord-core";
 import type { REST } from "@discordjs/rest";
 import {
   ApplicationCommandOptionType,
@@ -15,14 +19,18 @@ import type {
   GuildBasedChannel,
 } from "discord.js";
 
+export interface SweepStats {
+  checked: number;
+  assigned: number;
+  failed: number;
+  at: number;
+}
+
 export interface BotRuntimeState {
   startedAt: number;
-  lastSweep?: {
-    checked: number;
-    assigned: number;
-    failed: number;
-    at: number;
-  };
+  lastSweep?: SweepStats;
+  sweepsByGuild?: Map<string, SweepStats>;
+  botConfigsByGuild?: Map<string, GuildBotConfig>;
 }
 
 const ADMIN_ONLY = PermissionFlagsBits.Administrator.toString();
@@ -55,7 +63,7 @@ export const SLASH_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
     },
     {
       name: "embed",
-      description: "Send a Lacquer Crimson embed as elkin",
+      description: "Send a branded embed as elkin",
       default_member_permissions: ADMIN_ONLY,
       options: [
         {
@@ -80,6 +88,12 @@ export const SLASH_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
         {
           name: "footer",
           description: "Optional footer text",
+          type: ApplicationCommandOptionType.String,
+          required: false,
+        },
+        {
+          name: "color",
+          description: "Optional hex color override (e.g. #7E162B)",
           type: ApplicationCommandOptionType.String,
           required: false,
         },
@@ -129,6 +143,14 @@ function isSendableGuildChannel(
   );
 }
 
+function resolveGuildColor(
+  state: BotRuntimeState,
+  guildId: string | null,
+): string | number | undefined {
+  if (!guildId) return undefined;
+  return state.botConfigsByGuild?.get(guildId)?.embedColor;
+}
+
 export async function handleSlashCommand(
   interaction: ChatInputCommandInteraction,
   state: BotRuntimeState,
@@ -141,19 +163,31 @@ export async function handleSlashCommand(
     return;
   }
 
+  const guildColor = resolveGuildColor(state, interaction.guildId);
+
   if (interaction.commandName === "status") {
     const rssMb = (process.memoryUsage().rss / (1024 * 1024)).toFixed(1);
     const ping = Math.round(interaction.client.ws.ping);
     const uptime = formatUptime(Date.now() - state.startedAt);
     const memberCount = interaction.guild?.memberCount ?? 0;
-    const sweepLine = state.lastSweep
-      ? `checked=${state.lastSweep.checked}, assigned=${state.lastSweep.assigned}, failed=${state.lastSweep.failed}`
-      : "pending";
+    const sweep =
+      (interaction.guildId
+        ? state.sweepsByGuild?.get(interaction.guildId)
+        : undefined) ?? state.lastSweep;
+    const autoRoleConfigured = interaction.guildId
+      ? state.botConfigsByGuild?.get(interaction.guildId)?.autoRole
+      : undefined;
+    const sweepLine = sweep
+      ? `checked=${sweep.checked}, assigned=${sweep.assigned}, failed=${sweep.failed}`
+      : autoRoleConfigured === null
+        ? "disabled"
+        : "pending";
 
     await interaction.reply({
       embeds: [
         elkinEmbed({
           title: "elkin status",
+          color: guildColor,
           description: [
             `Uptime: **${uptime}**`,
             `Memory (RSS): **${rssMb} MiB**`,
@@ -196,8 +230,18 @@ export async function handleSlashCommand(
     const title = interaction.options.getString("title", true);
     const description = interaction.options.getString("description", true);
     const footer = interaction.options.getString("footer") ?? undefined;
+    const colorInput = interaction.options.getString("color") ?? undefined;
+    let color: number;
+    try {
+      color = parseColor(colorInput ?? guildColor);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      await interaction.editReply(msg);
+      return;
+    }
+
     await target.send({
-      embeds: [elkinEmbed({ title, description, footer })],
+      embeds: [elkinEmbed({ title, description, footer, color })],
     });
     await interaction.editReply(`Sent embed to <#${target.id}>.`);
   }

@@ -1,0 +1,226 @@
+{
+  "$schema": "../schema/server.schema.json",
+  "guildId": "100000000000000001",
+  "bot": {
+    "embedColor": "#C8102E",
+    "autoRole": "member",
+    "logChannel": "staff/logs",
+    "inviteLogChannel": null
+  },
+  "settings": {
+    "name": "Example Community",
+    "description": "Reference community server managed declaratively with elkin.",
+    "verificationLevel": 1,
+    "explicitContentFilter": 2,
+    "defaultMessageNotifications": 1,
+    "preferredLocale": "en-US",
+    "afkChannelId": null,
+    "afkTimeout": 300,
+    "systemChannelId": "200000000000000010",
+    "systemChannelFlags": 12,
+    "safetyAlertsChannelId": "200000000000000021"
+  },
+  "roles": [
+    {
+      "id": "300000000000000001",
+      "name": "admin",
+      "color": "#C8102E",
+      "hoist": true,
+      "mentionable": false,
+      "permissions": ["Administrator"]
+    },
+    {
+      "id": "300000000000000002",
+      "name": "moderator",
+      "color": "#3B82F6",
+      "hoist": true,
+      "mentionable": true,
+      "permissions": [
+        "BanMembers",
+        "KickMembers",
+        "ManageMessages",
+        "ModerateMembers",
+        "ViewAuditLog"
+      ]
+    },
+    {
+      "id": "300000000000000003",
+      "name": "member",
+      "color": "#8E8D94",
+      "hoist": false,
+      "mentionable": false,
+      "permissions": [
+        "AddReactions",
+        "AttachFiles",
+        "ChangeNickname",
+        "Connect",
+        "EmbedLinks",
+        "ReadMessageHistory",
+        "SendMessages",
+        "Speak",
+        "Stream",
+        "UseApplicationCommands",
+        "UseVAD",
+        "ViewChannel"
+      ]
+    }
+  ],
+  "categories": [
+    {
+      "id": "200000000000000001",
+      "name": "info",
+      "position": 0,
+      "overwrites": [
+        {
+          "target": "@everyone",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "ViewChannel"],
+          "deny": ["SendMessages"]
+        },
+        {
+          "target": "moderator",
+          "type": 0,
+          "allow": ["SendMessages"]
+        }
+      ]
+    },
+    {
+      "id": "200000000000000002",
+      "name": "community",
+      "position": 1,
+      "overwrites": []
+    },
+    {
+      "id": "200000000000000003",
+      "name": "staff",
+      "position": 2,
+      "overwrites": [
+        {
+          "target": "@everyone",
+          "type": 0,
+          "deny": ["ViewChannel"]
+        },
+        {
+          "target": "admin",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "SendMessages", "ViewChannel"]
+        },
+        {
+          "target": "moderator",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "SendMessages", "ViewChannel"]
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {
+      "id": "200000000000000010",
+      "name": "announcements",
+      "type": 5,
+      "category": "info",
+      "position": 0,
+      "topic": "Server updates and release notes.",
+      "nsfw": false,
+      "rateLimitPerUser": 0,
+      "overwrites": [
+        {
+          "target": "@everyone",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "ViewChannel"],
+          "deny": ["SendMessages"]
+        },
+        {
+          "target": "moderator",
+          "type": 0,
+          "allow": ["SendMessages"]
+        }
+      ]
+    },
+    {
+      "id": "200000000000000011",
+      "name": "general",
+      "type": 0,
+      "category": "community",
+      "position": 0,
+      "topic": "General conversation.",
+      "nsfw": false,
+      "rateLimitPerUser": 0,
+      "overwrites": []
+    },
+    {
+      "id": "200000000000000012",
+      "name": "lounge",
+      "type": 2,
+      "category": "community",
+      "position": 1,
+      "nsfw": false,
+      "bitrate": 64000,
+      "userLimit": 0,
+      "overwrites": []
+    },
+    {
+      "id": "200000000000000020",
+      "name": "mod-chat",
+      "type": 0,
+      "category": "staff",
+      "position": 0,
+      "topic": "Private coordination for moderators and admins.",
+      "nsfw": false,
+      "rateLimitPerUser": 0,
+      "overwrites": [
+        {
+          "target": "@everyone",
+          "type": 0,
+          "deny": ["ViewChannel"]
+        },
+        {
+          "target": "admin",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "SendMessages", "ViewChannel"]
+        },
+        {
+          "target": "moderator",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "SendMessages", "ViewChannel"]
+        }
+      ]
+    },
+    {
+      "id": "200000000000000021",
+      "name": "logs",
+      "type": 0,
+      "category": "staff",
+      "position": 1,
+      "topic": "Audit logs and Discord safety alerts.",
+      "nsfw": false,
+      "rateLimitPerUser": 0,
+      "overwrites": [
+        {
+          "target": "@everyone",
+          "type": 0,
+          "deny": ["ViewChannel"]
+        },
+        {
+          "target": "admin",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "ViewChannel"]
+        },
+        {
+          "target": "moderator",
+          "type": 0,
+          "allow": ["ReadMessageHistory", "ViewChannel"]
+        }
+      ]
+    }
+  ],
+  "automod": [
+    {
+      "id": "400000000000000001",
+      "name": "Block Mention Spam",
+      "enabled": true,
+      "exemptRoles": ["300000000000000001", "300000000000000002"],
+      "exemptChannels": ["200000000000000020", "200000000000000021"]
+    }
+  ]
+}

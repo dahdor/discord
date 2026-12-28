@@ -2,6 +2,7 @@ import {
   createRestClient,
   requireDiscordToken,
   resolveConfiguredGuildId,
+  type GuildBotConfig,
 } from "@dahdor/discord-core";
 import { Client, Events, GatewayIntentBits, type Guild } from "discord.js";
 import {
@@ -9,6 +10,7 @@ import {
   syncGuildSlashCommands,
   type BotRuntimeState,
 } from "./commands.ts";
+import { loadRuntimeGuildBotConfigs } from "./config-loader.ts";
 import {
   reconcileMembers,
   resolveAutoRoleId,
@@ -18,21 +20,50 @@ import { createShutdownController } from "./shutdown.ts";
 
 const AUTO_ROLE_REASON = "elkin auto-assign role";
 
-function resolveGuildAutoRoleId(guild: Guild): string | undefined {
-  return resolveAutoRoleId({
-    id: guild.id,
-    roles: [...guild.roles.cache.values()],
-  });
+export interface RunBotOptions {
+  guild?: string;
+  configsDir?: string;
 }
 
-export async function runBot(explicitGuildId?: string): Promise<void> {
-  const token = requireDiscordToken();
-  const configuredGuildId = resolveConfiguredGuildId(
+function resolveGuildAutoRoleId(
+  guild: Guild,
+  botConfigs: Map<string, GuildBotConfig>,
+): string | undefined {
+  const cfg = botConfigs.get(guild.id);
+  // In multi-guild mode with explicit per-guild configs, only fall back to env auto-role
+  // if this guild has no config entry or left autoRole undefined.
+  const configured = cfg ? (cfg.autoRole ?? null) : undefined;
+  return resolveAutoRoleId(
+    {
+      id: guild.id,
+      roles: [...guild.roles.cache.values()],
+    },
     process.env,
-    explicitGuildId,
+    console.warn,
+    configured,
   );
+}
+
+export async function runBot(
+  explicitOrOptions?: string | RunBotOptions,
+): Promise<void> {
+  const opts: RunBotOptions =
+    typeof explicitOrOptions === "string"
+      ? { guild: explicitOrOptions }
+      : (explicitOrOptions ?? {});
+
+  const token = requireDiscordToken();
+  const configuredGuildId = opts.guild
+    ? resolveConfiguredGuildId(process.env, opts.guild)
+    : process.env.DISCORD_GUILD_ID?.trim() || undefined;
+  const botConfigsByGuild = await loadRuntimeGuildBotConfigs(opts.configsDir);
+
   const rest = createRestClient(token);
-  const state: BotRuntimeState = { startedAt: Date.now() };
+  const state: BotRuntimeState = {
+    startedAt: Date.now(),
+    sweepsByGuild: new Map(),
+    botConfigsByGuild,
+  };
 
   const client = new Client({
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
@@ -49,7 +80,7 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
   client.once(Events.ClientReady, async (readyClient) => {
     if (shutdown.isShuttingDown()) return;
     console.log(
-      `elkin online as ${readyClient.user.tag} (${readyClient.user.id})`,
+      `elkin online as ${readyClient.user.tag} (${readyClient.user.id}) — ${botConfigsByGuild.size} guild config(s) loaded`,
     );
 
     const guilds = configuredGuildId
@@ -75,11 +106,18 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
 
       try {
         await guild.roles.fetch();
-        const autoRoleId = resolveGuildAutoRoleId(guild);
+        const cfg = botConfigsByGuild.get(guild.id);
+        const autoRoleId = resolveGuildAutoRoleId(guild, botConfigsByGuild);
         if (!autoRoleId) {
-          console.warn(
-            `skipping startup auto-role sweep in ${guild.name} (${guild.id}): role not found`,
-          );
+          if (cfg?.autoRole !== null && cfg !== undefined) {
+            console.warn(
+              `skipping startup auto-role sweep in ${guild.name} (${guild.id}): role "${cfg.autoRole}" not found`,
+            );
+          } else if (cfg === undefined) {
+            console.log(
+              `auto-role inactive in ${guild.name} (${guild.id}) (no matching role)`,
+            );
+          }
           continue;
         }
 
@@ -106,15 +144,17 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
           },
         );
 
-        state.lastSweep = {
+        const stats = {
           checked: summary.checked,
           assigned: summary.assigned.length,
           failed: summary.failed.length,
           at: Date.now(),
         };
+        state.sweepsByGuild?.set(guild.id, stats);
+        state.lastSweep = stats;
 
         console.log(
-          `startup auto-role sweep: checked=${summary.checked} assigned=${summary.assigned.length} failed=${summary.failed.length}`,
+          `startup auto-role sweep (${guild.name}): checked=${summary.checked} assigned=${summary.assigned.length} failed=${summary.failed.length}`,
         );
         for (const fail of summary.failed) {
           console.error(
@@ -123,14 +163,16 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
         }
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        console.error(`startup auto-role sweep error: ${message}`);
+        console.error(
+          `startup auto-role sweep error (${guild.id}): ${message}`,
+        );
       }
     }
   });
 
   client.on(Events.GuildMemberAdd, async (member) => {
     if (configuredGuildId && member.guild.id !== configuredGuildId) return;
-    const autoRoleId = resolveGuildAutoRoleId(member.guild);
+    const autoRoleId = resolveGuildAutoRoleId(member.guild, botConfigsByGuild);
     if (!autoRoleId) return;
 
     const eligible = shouldAssignAutoRole({
@@ -146,7 +188,7 @@ export async function runBot(explicitGuildId?: string): Promise<void> {
     try {
       await member.roles.add(autoRoleId, `${AUTO_ROLE_REASON} on join`);
       console.log(
-        `assigned auto-role to ${member.user.username} (${member.id})`,
+        `assigned auto-role to ${member.user.username} (${member.id}) in ${member.guild.name}`,
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);

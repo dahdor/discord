@@ -3,14 +3,20 @@ import {
   applyPlan,
   createRestClient,
   elkinEmbed,
+  fetchBotGuilds,
   fetchLiveSnapshot,
   formatChannelPath,
   formatPlan,
+  loadUserConfig,
+  parseColor,
   planServerChanges,
+  registerGuildProfile,
   requireDiscordToken,
   resolveChannel,
-  resolveConfiguredGuildId,
   resolveGuildId,
+  resolveGuildTarget,
+  saveDiscordToken,
+  snapshotToServerConfig,
 } from "@dahdor/discord-core";
 import {
   ChannelType,
@@ -19,6 +25,7 @@ import {
   type APIMessage,
   type APIUser,
 } from "discord-api-types/v10";
+import { resolve } from "node:path";
 import { runBot } from "./bot.ts";
 import { syncGuildSlashCommands } from "./commands.ts";
 import { loadServerConfig } from "./config-loader.ts";
@@ -28,7 +35,19 @@ interface ParsedArgs {
   flags: Map<string, string | true>;
 }
 
-const VALUE_FLAGS = new Set(["--guild", "--config", "--out"]);
+const VALUE_FLAGS = new Set([
+  "--guild",
+  "-g",
+  "--config",
+  "--configs",
+  "--out",
+  "--name",
+  "--color",
+  "--token",
+]);
+
+const DEFAULT_SCHEMA_URL =
+  "https://raw.githubusercontent.com/dahdor/elkin/main/schema/server.schema.json";
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positional: string[] = [];
@@ -42,7 +61,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       if (!next || next.startsWith("-")) {
         throw new Error(`Flag ${arg} requires a value`);
       }
-      flags.set(arg, next);
+      const key = arg === "-g" ? "--guild" : arg;
+      flags.set(key, next);
       i += 1;
       continue;
     }
@@ -64,31 +84,53 @@ function getStringFlag(
   return typeof val === "string" ? val : undefined;
 }
 
+function slugifyAlias(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "server";
+}
+
 function printHelp(): void {
   console.log(
     [
-      "elkin — Discord bot & operator CLI",
+      "elkin — Discord bot, operator CLI, and server-as-code engine",
+      "",
+      "Auth & Guilds:",
+      "  elkin auth login [--token <tok> | --stdin]         Save bot token to ~/.config/elkin/token and verify",
+      "  elkin guilds                                       List registered guild aliases and joined Discord servers",
       "",
       "Bot:",
-      "  elkin run [--check] [--guild <id>]        Start the always-on Gateway bot (auto-role + slash commands)",
+      "  elkin run [--check] [--guild <alias|id>] [--configs <dir>]",
+      "                                                     Start the always-on Gateway bot",
       "",
       "Operator (run from anywhere):",
-      "  elkin status [--guild <id>]               Show bot identity, guild summary, channels, and roles",
-      "  elkin say <channel> <message...>          Send a plain message as elkin (e.g. general/chat or clips)",
-      "  elkin embed <channel> <title> <body...>   Send a Lacquer Crimson embed as elkin",
-      "  elkin commands sync [--guild <id>]        Register or refresh /say, /embed, and /status slash commands",
+      "  elkin status [-g <alias|id>]                       Show bot identity, guild summary, channels, and roles",
+      "  elkin say <channel> <message...> [-g <alias|id>]   Send a plain message as elkin",
+      "  elkin embed <channel> <title> <body...> [--color <#hex>] [-g <alias|id>]",
+      "                                                     Send a branded embed as elkin",
+      "  elkin commands sync [-g <alias|id>]                Register /say, /embed, and /status slash commands",
       "",
       "Server-as-Code:",
-      "  elkin server check [--config <file>]                Load and validate declarative server config offline",
-      "  elkin server plan [--config <file>] [--exit-code]   Diff declarative config against live Discord",
-      "  elkin server apply [--config <file>]                Apply safe creates and in-place updates (never deletes)",
-      "  elkin server pull [--out <file>] [--guild <id>]     Dump live guild snapshot JSON",
-      "  elkin server onboarding-clear [--guild <id>]        Clear stale refs from disabled onboarding",
+      "  elkin server init [-g <id>] [--name <alias>] [--out <file>] [--color <#hex>] [--no-register]",
+      "                                                     Bootstrap a live guild into a declarative JSON config",
+      "  elkin server check [alias] [--config <file>]       Load and validate declarative server config offline",
+      "  elkin server plan [alias] [--config <file>] [--exit-code]",
+      "                                                     Diff declarative config against live Discord",
+      "  elkin server apply [alias] [--config <file>]       Apply safe creates and in-place updates (never deletes)",
+      "  elkin server pull [--out <file>] [-g <alias|id>]   Dump raw live guild snapshot JSON",
+      "  elkin server onboarding-clear [-g <alias|id>]      Clear stale refs from disabled onboarding",
       "",
       "Auth lookup order:",
       "  DISCORD_TOKEN -> DISCORD_TOKEN_FILE -> $CREDENTIALS_DIRECTORY/discord_token -> ~/.config/elkin/token",
     ].join("\n"),
   );
+}
+
+async function readStdinToken(): Promise<string> {
+  const text = await new Response(Bun.stdin.stream()).text();
+  return text.trim();
 }
 
 async function main(): Promise<void> {
@@ -107,13 +149,43 @@ async function main(): Promise<void> {
 
   const guildFlag = getStringFlag(flags, "--guild");
 
+  if (cmd === "auth") {
+    const sub = positional[1];
+    if (sub !== "login") {
+      throw new Error("Usage: elkin auth login [--token <tok> | --stdin]");
+    }
+    let token = getStringFlag(flags, "--token");
+    if (!token && flags.has("--stdin")) {
+      token = await readStdinToken();
+    }
+    if (!token) {
+      if (process.stdin.isTTY) {
+        process.stdout.write("Discord bot token: ");
+      }
+      token = await readStdinToken();
+    }
+    if (!token) {
+      throw new Error("No token provided.");
+    }
+    const rest = createRestClient(token);
+    const bot = (await rest.get(Routes.user())) as APIUser;
+    const savedPath = saveDiscordToken(token);
+    console.log(
+      `Authenticated as ${bot.username} (${bot.id}). Token saved to ${savedPath}`,
+    );
+    return;
+  }
+
   if (cmd === "run") {
-    await runBot(guildFlag);
+    await runBot({
+      guild: guildFlag,
+      configsDir: getStringFlag(flags, "--configs"),
+    });
     return;
   }
 
   if (cmd === "server" && positional[1] === "check") {
-    const configFlag = getStringFlag(flags, "--config");
+    const configFlag = getStringFlag(flags, "--config") ?? positional[2];
     const { path, config } = await loadServerConfig(configFlag);
     console.log(
       `server config ok: ${path} (guild ${config.guildId}, ${config.roles.length} roles, ${config.categories.length} categories, ${config.channels.length} channels)`,
@@ -124,11 +196,45 @@ async function main(): Promise<void> {
   const token = requireDiscordToken();
   const rest = createRestClient(token);
 
-  const getGuildId = async (): Promise<string> =>
-    resolveGuildId(rest, resolveConfiguredGuildId(process.env, guildFlag));
+  const resolveTarget = async () => {
+    const target = resolveGuildTarget(process.env, guildFlag);
+    const guildId = await resolveGuildId(rest, target.guildId);
+    return { ...target, guildId };
+  };
+
+  if (cmd === "guilds") {
+    const userConfig = loadUserConfig(process.env);
+    const liveGuilds = await fetchBotGuilds(rest);
+    const registered = userConfig.guilds ?? {};
+
+    console.log("Registered aliases (~/.config/elkin/config.json):");
+    if (Object.keys(registered).length === 0) {
+      console.log("  (none — run `elkin server init` to register a guild)");
+    } else {
+      for (const [alias, profile] of Object.entries(registered)) {
+        const defMark = userConfig.default === alias ? " [default]" : "";
+        const cfgNote = profile.config ? ` -> ${profile.config}` : "";
+        console.log(`  ${alias}${defMark}: ${profile.guildId}${cfgNote}`);
+      }
+    }
+
+    console.log("\nJoined Discord servers:");
+    if (liveGuilds.length === 0) {
+      console.log("  (bot is not in any server yet)");
+    } else {
+      for (const g of liveGuilds) {
+        const aliasEntry = Object.entries(registered).find(
+          ([, p]) => p.guildId === g.id,
+        );
+        const aliasNote = aliasEntry ? ` [alias: ${aliasEntry[0]}]` : "";
+        console.log(`  ${g.name} (${g.id})${aliasNote}`);
+      }
+    }
+    return;
+  }
 
   if (cmd === "status") {
-    const guildId = await getGuildId();
+    const { guildId, alias } = await resolveTarget();
     const live = await fetchLiveSnapshot(rest, guildId);
     const sortedRoles = [...live.roles].sort((a, b) => b.position - a.position);
     const botRole = sortedRoles.find((r) => r.tags?.bot_id === live.bot.id);
@@ -138,7 +244,7 @@ async function main(): Promise<void> {
 
     console.log(`Bot: ${live.bot.username} (${live.bot.id})`);
     console.log(
-      `Guild: ${live.guild.name} (${live.guild.id}) — ~${live.guild.approximate_member_count ?? "?"} members`,
+      `Guild: ${live.guild.name} (${live.guild.id})${alias ? ` [${alias}]` : ""} — ~${live.guild.approximate_member_count ?? "?"} members`,
     );
     console.log(`Channels: ${live.channels.length} (${channels.join(", ")})`);
     console.log(
@@ -160,9 +266,11 @@ async function main(): Promise<void> {
     const channelQuery = positional[1];
     const content = positional.slice(2).join(" ").trim();
     if (!channelQuery || !content) {
-      throw new Error("Usage: elkin say <channel> <message...>");
+      throw new Error(
+        "Usage: elkin say <channel> <message...> [-g <alias|id>]",
+      );
     }
-    const guildId = await getGuildId();
+    const { guildId } = await resolveTarget();
     const live = await fetchLiveSnapshot(rest, guildId);
     const channel = resolveChannel(live.channels, channelQuery);
     const msg = (await rest.post(Routes.channelMessages(channel.id), {
@@ -179,13 +287,27 @@ async function main(): Promise<void> {
     const title = positional[2];
     const description = positional.slice(3).join(" ").trim();
     if (!channelQuery || !title || !description) {
-      throw new Error("Usage: elkin embed <channel> <title> <description...>");
+      throw new Error(
+        "Usage: elkin embed <channel> <title> <description...> [--color <#hex>] [-g <alias|id>]",
+      );
     }
-    const guildId = await getGuildId();
+    const { guildId, profile } = await resolveTarget();
+    let defaultColor = profile?.embedColor;
+    if (!defaultColor && profile?.config) {
+      try {
+        const loaded = await loadServerConfig(profile.config);
+        defaultColor = loaded.config.bot?.embedColor;
+      } catch {
+        // Ignore unreadable config file when sending a quick embed
+      }
+    }
+    const colorFlag = getStringFlag(flags, "--color");
+    const color = parseColor(colorFlag ?? defaultColor);
+
     const live = await fetchLiveSnapshot(rest, guildId);
     const channel = resolveChannel(live.channels, channelQuery);
     const msg = (await rest.post(Routes.channelMessages(channel.id), {
-      body: { embeds: [elkinEmbed({ title, description })] },
+      body: { embeds: [elkinEmbed({ title, description, color })] },
     })) as APIMessage;
     console.log(
       `Sent embed ${msg.id} to ${formatChannelPath(live.channels, channel)} (${channel.id})`,
@@ -196,24 +318,58 @@ async function main(): Promise<void> {
   if (cmd === "commands") {
     const sub = positional[1];
     if (sub !== "sync") {
-      throw new Error("Usage: elkin commands sync [--guild <id>]");
+      throw new Error("Usage: elkin commands sync [-g <alias|id>]");
     }
-    const [bot, guildId] = await Promise.all([
+    const [bot, target] = await Promise.all([
       rest.get(Routes.user()) as Promise<APIUser>,
-      getGuildId(),
+      resolveTarget(),
     ]);
-    const count = await syncGuildSlashCommands(rest, bot.id, guildId);
-    console.log(`Synced ${count} slash commands to guild ${guildId}`);
+    const count = await syncGuildSlashCommands(rest, bot.id, target.guildId);
+    console.log(`Synced ${count} slash commands to guild ${target.guildId}`);
     return;
   }
 
   if (cmd === "server") {
     const sub = positional[1];
-    const configFlag = getStringFlag(flags, "--config");
+    const configFlag = getStringFlag(flags, "--config") ?? positional[2];
+
+    if (sub === "init") {
+      const { guildId } = await resolveTarget();
+      const live = await fetchLiveSnapshot(rest, guildId);
+      const alias =
+        getStringFlag(flags, "--name")?.trim() || slugifyAlias(live.guild.name);
+      const outFile = resolve(getStringFlag(flags, "--out") ?? `${alias}.json`);
+      const colorFlag = getStringFlag(flags, "--color");
+      if (colorFlag) parseColor(colorFlag);
+
+      const generated = snapshotToServerConfig(live, {
+        schemaUrl: DEFAULT_SCHEMA_URL,
+        bot: {
+          embedColor: colorFlag ?? "#C8102E",
+          autoRole: null,
+          logChannel: null,
+          inviteLogChannel: null,
+        },
+      });
+      await Bun.write(outFile, `${JSON.stringify(generated, null, 2)}\n`);
+      console.log(
+        `Wrote declarative server config to ${outFile} (${generated.roles.length} roles, ${generated.categories.length} categories, ${generated.channels.length} channels, ${generated.automod.length} automod rules)`,
+      );
+
+      if (!flags.has("--no-register")) {
+        const cfgPath = registerGuildProfile(alias, {
+          guildId,
+          config: outFile,
+          ...(colorFlag ? { embedColor: colorFlag } : {}),
+        });
+        console.log(`Registered alias "${alias}" -> ${guildId} in ${cfgPath}`);
+      }
+      return;
+    }
 
     if (sub === "pull") {
       const outPath = getStringFlag(flags, "--out");
-      const guildId = await getGuildId();
+      const { guildId } = await resolveTarget();
       const live = await fetchLiveSnapshot(rest, guildId);
       const json = `${JSON.stringify(live, null, 2)}\n`;
       if (outPath) {
@@ -252,7 +408,7 @@ async function main(): Promise<void> {
     }
 
     if (sub === "onboarding-clear" || sub === "onboarding:clear") {
-      const guildId = await getGuildId();
+      const { guildId } = await resolveTarget();
       const live = await fetchLiveSnapshot(rest, guildId);
       if (!live.onboarding) {
         console.log("No onboarding object found on this guild.");
@@ -279,7 +435,7 @@ async function main(): Promise<void> {
     }
 
     throw new Error(
-      `Unknown server subcommand: ${sub ?? "(none)"}. Expected check, pull, plan, apply, or onboarding-clear.`,
+      `Unknown server subcommand: ${sub ?? "(none)"}. Expected init, check, pull, plan, apply, or onboarding-clear.`,
     );
   }
 

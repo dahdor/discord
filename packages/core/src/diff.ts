@@ -3,6 +3,8 @@ import {
   type APIOverwrite,
   type Snowflake,
 } from "discord-api-types/v10";
+import { parseColor } from "./brand.ts";
+import { normalizePermissions, type PermissionSpec } from "./permissions.ts";
 import type {
   FieldChange,
   LiveChannel,
@@ -15,8 +17,12 @@ import type {
   UnmanagedResource,
 } from "./types.ts";
 
-function normalizeBitfield(value: string | undefined): string {
-  return BigInt(value ?? "0").toString();
+function normalizeBitfield(value: PermissionSpec | undefined): string {
+  return normalizePermissions(value);
+}
+
+function normalizeRoleColor(value: number | string): number {
+  return parseColor(value, 0);
 }
 
 function normalizeOverwrites(overwrites: APIOverwrite[]): APIOverwrite[] {
@@ -105,7 +111,7 @@ export function planServerChanges(
     if (!desired.id) {
       const payload = {
         name: desired.name,
-        color: desired.color,
+        color: normalizeRoleColor(desired.color),
         hoist: desired.hoist,
         mentionable: desired.mentionable,
         permissions: normalizeBitfield(desired.permissions),
@@ -140,9 +146,10 @@ export function planServerChanges(
       changes.push({ field: "name", from: current.name, to: desired.name });
       payload.name = desired.name;
     }
-    if (current.color !== desired.color) {
-      changes.push({ field: "color", from: current.color, to: desired.color });
-      payload.color = desired.color;
+    const desiredColor = normalizeRoleColor(desired.color);
+    if (current.color !== desiredColor) {
+      changes.push({ field: "color", from: current.color, to: desiredColor });
+      payload.color = desiredColor;
     }
     if (current.hoist !== desired.hoist) {
       changes.push({ field: "hoist", from: current.hoist, to: desired.hoist });
