@@ -27,62 +27,12 @@ import {
 } from "discord-api-types/v10";
 import { resolve } from "node:path";
 import { runBot } from "./bot.ts";
+import { getStringFlag, parseArgs, parseSayCommand } from "./cli.ts";
 import { syncGuildSlashCommands } from "./commands.ts";
 import { loadServerConfig } from "./config-loader.ts";
 
-interface ParsedArgs {
-  positional: string[];
-  flags: Map<string, string | true>;
-}
-
-const VALUE_FLAGS = new Set([
-  "--guild",
-  "-g",
-  "--config",
-  "--configs",
-  "--out",
-  "--name",
-  "--color",
-  "--token",
-]);
-
 const DEFAULT_SCHEMA_URL =
   "https://raw.githubusercontent.com/dahdor/elkin/main/schema/server.schema.json";
-
-function parseArgs(argv: string[]): ParsedArgs {
-  const positional: string[] = [];
-  const flags = new Map<string, string | true>();
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (!arg) continue;
-    if (VALUE_FLAGS.has(arg)) {
-      const next = argv[i + 1];
-      if (!next || next.startsWith("-")) {
-        throw new Error(`Flag ${arg} requires a value`);
-      }
-      const key = arg === "-g" ? "--guild" : arg;
-      flags.set(key, next);
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith("--") || arg === "-h") {
-      flags.set(arg, true);
-      continue;
-    }
-    positional.push(arg);
-  }
-
-  return { positional, flags };
-}
-
-function getStringFlag(
-  flags: Map<string, string | true>,
-  name: string,
-): string | undefined {
-  const val = flags.get(name);
-  return typeof val === "string" ? val : undefined;
-}
 
 function slugifyAlias(name: string): string {
   const slug = name
@@ -107,7 +57,8 @@ function printHelp(): void {
       "",
       "Operator (run from anywhere):",
       "  elkin status [-g <alias|id>]                       Show bot identity, guild summary, channels, and roles",
-      "  elkin say <channel> <message...> [-g <alias|id>]   Send a plain message as elkin",
+      "  elkin say <channel> <message...> [--reply-to <message-id>] [--no-ping] [-g <alias|id>]",
+      "                                                     Send a plain message (or native reply) as elkin",
       "  elkin embed <channel> <title> <body...> [--color <#hex>] [-g <alias|id>]",
       "                                                     Send a branded embed as elkin",
       "  elkin commands sync [-g <alias|id>]                Register /say, /embed, and /status slash commands",
@@ -133,8 +84,10 @@ async function readStdinToken(): Promise<string> {
   return text.trim();
 }
 
-async function main(): Promise<void> {
-  const { positional, flags } = parseArgs(process.argv.slice(2));
+export async function main(
+  argv: string[] = process.argv.slice(2),
+): Promise<void> {
+  const { positional, flags } = parseArgs(argv);
   const cmd = positional[0];
 
   if (flags.has("--check") && (!cmd || cmd === "run")) {
@@ -192,6 +145,9 @@ async function main(): Promise<void> {
     );
     return;
   }
+
+  const parsedSay =
+    cmd === "say" ? parseSayCommand(positional, flags) : undefined;
 
   const token = requireDiscordToken();
   const rest = createRestClient(token);
@@ -262,19 +218,12 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (cmd === "say") {
-    const channelQuery = positional[1];
-    const content = positional.slice(2).join(" ").trim();
-    if (!channelQuery || !content) {
-      throw new Error(
-        "Usage: elkin say <channel> <message...> [-g <alias|id>]",
-      );
-    }
+  if (cmd === "say" && parsedSay) {
     const { guildId } = await resolveTarget();
     const live = await fetchLiveSnapshot(rest, guildId);
-    const channel = resolveChannel(live.channels, channelQuery);
+    const channel = resolveChannel(live.channels, parsedSay.channelQuery);
     const msg = (await rest.post(Routes.channelMessages(channel.id), {
-      body: { content },
+      body: parsedSay.payload,
     })) as APIMessage;
     console.log(
       `Sent message ${msg.id} to ${formatChannelPath(live.channels, channel)} (${channel.id})`,
@@ -442,8 +391,10 @@ async function main(): Promise<void> {
   throw new Error(`Unknown command: ${cmd}. Run "elkin --help" for usage.`);
 }
 
-await main().catch((err: unknown) => {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`Error: ${message}`);
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  await main().catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`Error: ${message}`);
+    process.exitCode = 1;
+  });
+}

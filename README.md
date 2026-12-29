@@ -73,7 +73,7 @@ elkin guilds
 
 # Operator commands
 elkin status [-g <alias|id>]
-elkin say community/general "hello" [-g <alias|id>]
+elkin say community/general "hello" [--reply-to <message-id>] [--no-ping] [-g <alias|id>]
 elkin embed staff/logs "Heads up" "Maintenance tonight" [--color "#7E162B"] [-g <alias|id>]
 elkin commands sync [-g <alias|id>]
 
