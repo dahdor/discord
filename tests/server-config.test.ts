@@ -207,6 +207,63 @@ describe("schema/server.schema.json", () => {
     expect(errors.some((e) => e.includes("$.roles[0].color"))).toBe(true);
     expect(errors.some((e) => e.includes("$.roles[0].permissions"))).toBe(true);
   });
+
+  test("validates valid bot.voiceCreators rules and rejects invalid ones", () => {
+    const valid = structuredClone(exampleConfig);
+    valid.bot = {
+      ...valid.bot,
+      voiceCreators: [
+        { lobbyChannel: "community/lounge" },
+        {
+          lobbyChannel: "200000000000000012",
+          category: "community",
+          nameTemplate: "vc · {user}",
+          userLimit: 6,
+          bitrate: 64000,
+        },
+        {
+          lobbyChannel: "community/lounge",
+          category: null,
+          userLimit: 0,
+        },
+      ],
+    };
+    expect(validateAgainstSchema(valid, schema, schema)).toEqual([]);
+
+    const invalid = structuredClone(exampleConfig) as unknown as Record<
+      string,
+      unknown
+    >;
+    invalid.bot = {
+      embedColor: "#C8102E",
+      voiceCreators: [
+        { category: "community" }, // missing required lobbyChannel
+        { lobbyChannel: "", userLimit: 100, bitrate: 4000, extra: true },
+      ],
+    };
+    const errors = validateAgainstSchema(invalid, schema, schema);
+    expect(
+      errors.some((e) =>
+        e.includes(
+          '$.bot.voiceCreators[0]: missing required property "lobbyChannel"',
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      errors.some((e) => e.includes("$.bot.voiceCreators[1].lobbyChannel")),
+    ).toBe(true);
+    expect(
+      errors.some((e) => e.includes("$.bot.voiceCreators[1].userLimit")),
+    ).toBe(true);
+    expect(
+      errors.some((e) => e.includes("$.bot.voiceCreators[1].bitrate")),
+    ).toBe(true);
+    expect(
+      errors.some((e) =>
+        e.includes('$.bot.voiceCreators[1]: unexpected property "extra"'),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("examples/community.json invariants", () => {

@@ -14,6 +14,7 @@ import {
   type APIRole,
 } from "discord-api-types/v10";
 import { planServerChanges } from "../src/diff.ts";
+import { MEMBER_OVERWRITE_TYPE } from "../src/temp-voice.ts";
 import {
   bits,
   type LiveChannel,
@@ -347,6 +348,64 @@ describe("planServerChanges", () => {
         label: "Missing Rule",
         reason: "Configured AutoMod rule ID not found in live guild",
       },
+    ]);
+  });
+
+  test("excludes active ephemeral temp VCs from unmanaged while still reporting manual permanent VCs", () => {
+    const { config, live } = makeFixture();
+    config.bot = {
+      voiceCreators: [{ lobbyChannel: "general/vc" }],
+    };
+
+    // Active ephemeral temp VC (voice + in target category + member overwrite) -> ignored
+    live.channels.push({
+      id: "200000000000000070",
+      type: ChannelType.GuildVoice,
+      name: "diego",
+      parent_id: "200000000000000001",
+      position: 5,
+      permission_overwrites: [
+        {
+          id: "700000000000000001",
+          type: MEMBER_OVERWRITE_TYPE,
+          allow: PermissionFlagsBits.ManageChannels.toString(),
+          deny: "0",
+        },
+      ],
+    } as LiveChannel);
+
+    // Manually created permanent VC in the same category (no member overwrite) -> still unmanaged
+    live.channels.push({
+      id: "200000000000000071",
+      type: ChannelType.GuildVoice,
+      name: "permanent-extra",
+      parent_id: "200000000000000001",
+      position: 6,
+      permission_overwrites: [],
+    } as LiveChannel);
+
+    // Unmanaged text channel with member overwrite -> still unmanaged
+    live.channels.push({
+      id: "200000000000000072",
+      type: ChannelType.GuildText,
+      name: "rogue-text",
+      parent_id: "200000000000000001",
+      position: 7,
+      permission_overwrites: [
+        {
+          id: "700000000000000001",
+          type: MEMBER_OVERWRITE_TYPE,
+          allow: PermissionFlagsBits.ViewChannel.toString(),
+          deny: "0",
+        },
+      ],
+    } as LiveChannel);
+
+    const plan = planServerChanges(config, live);
+    expect(plan.actions).toEqual([]);
+    expect(plan.unmanaged).toEqual([
+      { kind: "channel", id: "200000000000000071", name: "permanent-extra" },
+      { kind: "channel", id: "200000000000000072", name: "rogue-text" },
     ]);
   });
 });

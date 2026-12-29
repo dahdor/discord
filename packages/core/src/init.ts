@@ -6,6 +6,10 @@ import {
 } from "discord-api-types/v10";
 import { formatHexColor } from "./brand.ts";
 import { bitfieldToPermissionNames } from "./permissions.ts";
+import {
+  isEphemeralTempVoiceChannel,
+  resolveVoiceCreatorTargets,
+} from "./temp-voice.ts";
 import type {
   CategoryConfig,
   ChannelConfig,
@@ -112,8 +116,35 @@ export function snapshotToServerConfig(
       };
     });
 
+  const tempVoiceTargetCategoryIds = new Set<Snowflake>();
+  const tempVoiceProtectedIds = new Set<Snowflake>();
+  if (options.bot?.voiceCreators && options.bot.voiceCreators.length > 0) {
+    for (const target of resolveVoiceCreatorTargets(
+      snapshot.channels,
+      options.bot.voiceCreators,
+    )) {
+      tempVoiceProtectedIds.add(target.lobbyChannelId);
+      if (target.targetCategoryId) {
+        tempVoiceTargetCategoryIds.add(target.targetCategoryId);
+      }
+    }
+  }
+
   const channels: ChannelConfig[] = [...snapshot.channels]
-    .filter((c) => MANAGED_CHANNEL_TYPES.has(c.type))
+    .filter((c) => {
+      if (!MANAGED_CHANNEL_TYPES.has(c.type)) return false;
+      if (
+        tempVoiceTargetCategoryIds.size > 0 &&
+        isEphemeralTempVoiceChannel(
+          c,
+          tempVoiceTargetCategoryIds,
+          tempVoiceProtectedIds,
+        )
+      ) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => {
       const catA = getField<Snowflake | null>(a, "parent_id") ?? "";
       const catB = getField<Snowflake | null>(b, "parent_id") ?? "";

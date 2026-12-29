@@ -178,6 +178,10 @@ function mergeBotConfig(
   base: GuildBotConfig | undefined,
   override: GuildBotConfig | undefined,
 ): GuildBotConfig {
+  const voiceCreators =
+    override?.voiceCreators !== undefined
+      ? override.voiceCreators
+      : base?.voiceCreators;
   return {
     embedColor: override?.embedColor ?? base?.embedColor,
     autoRole:
@@ -190,7 +194,76 @@ function mergeBotConfig(
       override?.inviteLogChannel !== undefined
         ? override.inviteLogChannel
         : base?.inviteLogChannel,
+    ...(voiceCreators !== undefined ? { voiceCreators } : {}),
   };
+}
+
+export interface RuntimeGuildConfigs {
+  botConfigsByGuild: Map<string, GuildBotConfig>;
+  managedChannelIdsByGuild: Map<string, Set<string>>;
+}
+
+function addManagedChannelIds(
+  managedChannelIdsByGuild: Map<string, Set<string>>,
+  config: ServerConfig,
+): void {
+  let ids = managedChannelIdsByGuild.get(config.guildId);
+  if (!ids) {
+    ids = new Set<string>();
+    managedChannelIdsByGuild.set(config.guildId, ids);
+  }
+  for (const cat of config.categories) {
+    if (cat.id) ids.add(cat.id);
+  }
+  for (const ch of config.channels) {
+    if (ch.id) ids.add(ch.id);
+  }
+}
+
+/**
+ * Resolves per-guild runtime bot settings and managed channel IDs from:
+ * 1. Explicit `--configs <dir>` directory (or `ELKIN_CONFIGS_DIR` env var)
+ * 2. Registered guild profiles in `~/.config/elkin/config.json` (and their referenced config files)
+ */
+export async function loadRuntimeGuildConfigs(
+  configsDir?: string,
+  env: Record<string, string | undefined> = process.env,
+  homeDir?: string,
+): Promise<RuntimeGuildConfigs> {
+  const botConfigsByGuild = new Map<string, GuildBotConfig>();
+  const managedChannelIdsByGuild = new Map<string, Set<string>>();
+
+  // First load registered user config profiles + any config files they point to
+  const userConfig = loadUserConfig(env, { homeDir });
+  for (const profile of Object.values(userConfig.guilds ?? {})) {
+    let fileBot: GuildBotConfig | undefined;
+    if (profile.config && existsSync(resolve(profile.config))) {
+      try {
+        const loaded = await loadServerConfig(profile.config);
+        fileBot = loaded.config.bot;
+        addManagedChannelIds(managedChannelIdsByGuild, loaded.config);
+      } catch {
+        // Non-fatal if a referenced file isn't readable on this host
+      }
+    }
+    botConfigsByGuild.set(profile.guildId, mergeBotConfig(fileBot, profile));
+  }
+
+  // Then overlay configs from --configs <dir> or ELKIN_CONFIGS_DIR
+  const dir = configsDir?.trim() || env.ELKIN_CONFIGS_DIR?.trim();
+  if (dir) {
+    const loadedConfigs = await loadGuildConfigsFromDir(dir);
+    for (const { config } of loadedConfigs) {
+      const existing = botConfigsByGuild.get(config.guildId);
+      botConfigsByGuild.set(
+        config.guildId,
+        mergeBotConfig(existing, config.bot),
+      );
+      addManagedChannelIds(managedChannelIdsByGuild, config);
+    }
+  }
+
+  return { botConfigsByGuild, managedChannelIdsByGuild };
 }
 
 /**
@@ -203,32 +276,10 @@ export async function loadRuntimeGuildBotConfigs(
   env: Record<string, string | undefined> = process.env,
   homeDir?: string,
 ): Promise<Map<string, GuildBotConfig>> {
-  const byGuild = new Map<string, GuildBotConfig>();
-
-  // First load registered user config profiles + any config files they point to
-  const userConfig = loadUserConfig(env, { homeDir });
-  for (const profile of Object.values(userConfig.guilds ?? {})) {
-    let fileBot: GuildBotConfig | undefined;
-    if (profile.config && existsSync(resolve(profile.config))) {
-      try {
-        const loaded = await loadServerConfig(profile.config);
-        fileBot = loaded.config.bot;
-      } catch {
-        // Non-fatal if a referenced file isn't readable on this host
-      }
-    }
-    byGuild.set(profile.guildId, mergeBotConfig(fileBot, profile));
-  }
-
-  // Then overlay configs from --configs <dir> or ELKIN_CONFIGS_DIR
-  const dir = configsDir?.trim() || env.ELKIN_CONFIGS_DIR?.trim();
-  if (dir) {
-    const loadedConfigs = await loadGuildConfigsFromDir(dir);
-    for (const { config } of loadedConfigs) {
-      const existing = byGuild.get(config.guildId);
-      byGuild.set(config.guildId, mergeBotConfig(existing, config.bot));
-    }
-  }
-
-  return byGuild;
+  const { botConfigsByGuild } = await loadRuntimeGuildConfigs(
+    configsDir,
+    env,
+    homeDir,
+  );
+  return botConfigsByGuild;
 }

@@ -265,4 +265,34 @@ describe("snapshotToServerConfig", () => {
     expect(plan.unmanaged).toEqual([]);
     expect(plan.skipped).toEqual([]);
   });
+
+  test("excludes active ephemeral temp VCs when bot.voiceCreators is configured", () => {
+    const snapshot = makeSnapshot();
+    snapshot.channels.push({
+      id: "200000000000000088",
+      type: ChannelType.GuildVoice,
+      name: "temp-diego",
+      parent_id: "200000000000000001",
+      position: 2,
+      bitrate: 64_000,
+      user_limit: 0,
+      nsfw: false,
+      permission_overwrites: [
+        {
+          id: "700000000000000001",
+          type: MEMBER_OVERWRITE_TYPE,
+          allow: PermissionFlagsBits.ManageChannels.toString(),
+          deny: "0",
+        },
+      ],
+    } as LiveChannel);
+
+    const config = snapshotToServerConfig(snapshot, {
+      bot: {
+        voiceCreators: [{ lobbyChannel: "general/lounge" }],
+      },
+    });
+
+    expect(config.channels.map((c) => c.name)).toEqual(["chat", "lounge"]);
+  });
 });

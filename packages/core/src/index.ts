@@ -5,4 +5,5 @@ export * from "./env.ts";
 export * from "./init.ts";
 export * from "./permissions.ts";
 export * from "./sync.ts";
+export * from "./temp-voice.ts";
 export * from "./types.ts";

@@ -122,12 +122,26 @@ describe("env & user config resolution", () => {
           guildId: "100000000000000002",
           autoRole: null,
           embedColor: "#1D4ED8",
+          voiceCreators: [
+            {
+              lobbyChannel: "gaming/create-vc",
+              nameTemplate: "{user}",
+              userLimit: 6,
+            },
+          ],
         },
         { homeDir: home, env: {}, setDefault: true },
       );
       cfg = loadUserConfig({}, { homeDir: home });
       expect(cfg.default).toBe("beta");
       expect(cfg.guilds?.beta?.embedColor).toBe("#1D4ED8");
+      expect(cfg.guilds?.beta?.voiceCreators).toEqual([
+        {
+          lobbyChannel: "gaming/create-vc",
+          nameTemplate: "{user}",
+          userLimit: 6,
+        },
+      ]);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

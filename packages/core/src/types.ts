@@ -92,6 +92,19 @@ export interface GuildSettingsConfig {
   safetyAlertsChannelId: Snowflake | null;
 }
 
+export interface VoiceCreatorConfig {
+  /** Voice channel query (e.g. "gaming/create-vc" or Snowflake ID) that spawns temp VCs on join. */
+  lobbyChannel: string;
+  /** Target category name or Snowflake ID for created temp VCs; defaults to lobbyChannel's parent category. */
+  category?: string | null;
+  /** Channel name template supporting `{user}` (member display name). Defaults to `"{user}"`. */
+  nameTemplate?: string;
+  /** Maximum concurrent users (0..99, 0 = unlimited). Defaults to 0. */
+  userLimit?: number;
+  /** Audio bitrate in bps (8000..384000); omitted inherits guild/lobby default. */
+  bitrate?: number;
+}
+
 export interface GuildBotConfig {
   /** Default embed accent color (e.g. "#7E162B" or 0x7e162b). */
   embedColor?: string | number;
@@ -101,6 +114,8 @@ export interface GuildBotConfig {
   logChannel?: string | null;
   /** Channel query (e.g. "invitaciones" or ID) for join/leave + invite attribution logs. */
   inviteLogChannel?: string | null;
+  /** Join-to-create temporary voice channel rules. */
+  voiceCreators?: VoiceCreatorConfig[];
 }
 
 export interface ServerConfig {

@@ -58,12 +58,38 @@ describe("computeGatewayIntents", () => {
     ]);
   });
 
+  test("adds GuildVoiceStates when any guild configures non-empty voiceCreators", () => {
+    const emptyRules = new Map<string, GuildBotConfig>([
+      ["100000000000000001", { voiceCreators: [] }],
+    ]);
+    expect(computeGatewayIntents(emptyRules)).toEqual([
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+    ]);
+
+    const active = new Map<string, GuildBotConfig>([
+      [
+        "100000000000000001",
+        { voiceCreators: [{ lobbyChannel: "gaming/create-vc" }] },
+      ],
+    ]);
+    expect(computeGatewayIntents(active)).toEqual([
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildVoiceStates,
+    ]);
+  });
+
   test("combines intents without duplicates across multiple guilds", () => {
     const configs = new Map<string, GuildBotConfig>([
       ["100000000000000001", { logChannel: "staff/logs" }],
       [
         "100000000000000002",
-        { logChannel: "200000000000000021", inviteLogChannel: "invites" },
+        {
+          logChannel: "200000000000000021",
+          inviteLogChannel: "invites",
+          voiceCreators: [{ lobbyChannel: "gaming/create-vc" }],
+        },
       ],
     ]);
 
@@ -73,6 +99,7 @@ describe("computeGatewayIntents", () => {
       GatewayIntentBits.GuildMessages,
       GatewayIntentBits.MessageContent,
       GatewayIntentBits.GuildInvites,
+      GatewayIntentBits.GuildVoiceStates,
     ]);
   });
 });

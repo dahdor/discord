@@ -9,7 +9,8 @@
     "./channels": "./src/channels.ts",
     "./env": "./src/env.ts",
     "./diff": "./src/diff.ts",
-    "./sync": "./src/sync.ts"
+    "./sync": "./src/sync.ts",
+    "./temp-voice": "./src/temp-voice.ts"
   },
   "dependencies": {
     "@discordjs/rest": "^2.5.0",
