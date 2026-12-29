@@ -173,6 +173,48 @@
         "inviteLogChannel": {
           "type": ["string", "null"],
           "description": "Channel path or Snowflake ID for join/leave and invite logs."
+        },
+        "voiceCreators": {
+          "type": "array",
+          "description": "Join-to-create temporary voice channel rules.",
+          "items": {
+            "$ref": "#/$defs/voiceCreatorConfig"
+          }
+        }
+      }
+    },
+    "voiceCreatorConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Join-to-create temporary voice channel rule.",
+      "required": ["lobbyChannel"],
+      "properties": {
+        "lobbyChannel": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Voice channel path (e.g. gaming/create-vc) or Snowflake ID that spawns a temporary VC on join."
+        },
+        "category": {
+          "type": ["string", "null"],
+          "description": "Target category name or Snowflake ID for created temporary VCs; defaults to lobbyChannel's parent category."
+        },
+        "nameTemplate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Channel name template supporting {user} (member display name). Defaults to \"{user}\"."
+        },
+        "userLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99,
+          "description": "Maximum concurrent users (0 = unlimited). Defaults to 0."
+        },
+        "bitrate": {
+          "type": "integer",
+          "minimum": 8000,
+          "maximum": 384000,
+          "description": "Audio bitrate in bps (8000..384000); omitted inherits guild/lobby default."
         }
       }
     },

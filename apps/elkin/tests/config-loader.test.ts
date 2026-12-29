@@ -8,6 +8,7 @@ import {
   loadGuildConfigsFromDir,
   loadModuleViaBunSubprocess,
   loadRuntimeGuildBotConfigs,
+  loadRuntimeGuildConfigs,
   loadServerConfig,
 } from "../src/config-loader.ts";
 
@@ -222,6 +223,64 @@ describe("server config loader", () => {
         logChannel: undefined,
         inviteLogChannel: "staff/invites",
       });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("loadRuntimeGuildConfigs preserves voiceCreators and collects managed channel IDs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "elkin-vc-cfg-"));
+    try {
+      const home = join(dir, "home");
+      const configsDir = join(dir, "configs");
+      mkdirSync(configsDir, { recursive: true });
+
+      const cfg = makeMinimalConfig("100000000000000060", {
+        embedColor: "#C8102E",
+        voiceCreators: [
+          {
+            lobbyChannel: "gaming/create-vc",
+            nameTemplate: "vc · {user}",
+            userLimit: 6,
+            bitrate: 64000,
+          },
+        ],
+      });
+      cfg.categories = [
+        { id: "200000000000000001", name: "gaming", position: 0 },
+      ];
+      cfg.channels = [
+        {
+          id: "200000000000000010",
+          name: "create-vc",
+          type: 2,
+          category: "gaming",
+          position: 0,
+        },
+      ];
+
+      writeFileSync(
+        join(configsDir, "gaming.json"),
+        JSON.stringify(cfg),
+        "utf8",
+      );
+
+      const { botConfigsByGuild, managedChannelIdsByGuild } =
+        await loadRuntimeGuildConfigs(configsDir, {}, home);
+
+      expect(
+        botConfigsByGuild.get("100000000000000060")?.voiceCreators,
+      ).toEqual([
+        {
+          lobbyChannel: "gaming/create-vc",
+          nameTemplate: "vc · {user}",
+          userLimit: 6,
+          bitrate: 64000,
+        },
+      ]);
+      expect(managedChannelIdsByGuild.get("100000000000000060")).toEqual(
+        new Set(["200000000000000001", "200000000000000010"]),
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

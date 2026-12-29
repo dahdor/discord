@@ -5,6 +5,10 @@ import {
 } from "discord-api-types/v10";
 import { parseColor } from "./brand.ts";
 import { normalizePermissions, type PermissionSpec } from "./permissions.ts";
+import {
+  isEphemeralTempVoiceChannel,
+  resolveVoiceCreatorTargets,
+} from "./temp-voice.ts";
 import type {
   FieldChange,
   LiveChannel,
@@ -446,8 +450,33 @@ export function planServerChanges(
     }
   }
 
+  const tempVoiceTargetCategoryIds = new Set<Snowflake>();
+  const tempVoiceProtectedIds = new Set<Snowflake>(managedChannelIds);
+  if (config.bot?.voiceCreators && config.bot.voiceCreators.length > 0) {
+    const resolvedCreators = resolveVoiceCreatorTargets(
+      live.channels,
+      config.bot.voiceCreators,
+    );
+    for (const target of resolvedCreators) {
+      tempVoiceProtectedIds.add(target.lobbyChannelId);
+      if (target.targetCategoryId) {
+        tempVoiceTargetCategoryIds.add(target.targetCategoryId);
+      }
+    }
+  }
+
   for (const ch of live.channels) {
     if (!managedChannelIds.has(ch.id)) {
+      if (
+        tempVoiceTargetCategoryIds.size > 0 &&
+        isEphemeralTempVoiceChannel(
+          ch,
+          tempVoiceTargetCategoryIds,
+          tempVoiceProtectedIds,
+        )
+      ) {
+        continue;
+      }
       unmanaged.push({
         kind: ch.type === ChannelType.GuildCategory ? "category" : "channel",
         id: ch.id,

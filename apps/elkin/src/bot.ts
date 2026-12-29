@@ -25,7 +25,7 @@ import {
   syncGuildSlashCommands,
   type BotRuntimeState,
 } from "./commands.ts";
-import { loadRuntimeGuildBotConfigs } from "./config-loader.ts";
+import { loadRuntimeGuildConfigs } from "./config-loader.ts";
 import {
   formatMemberJoinEmbed,
   formatMemberLeaveEmbed,
@@ -38,6 +38,7 @@ import {
   shouldAssignAutoRole,
 } from "./reconcile.ts";
 import { createShutdownController } from "./shutdown.ts";
+import { TempVoiceManager } from "./temp-voice.ts";
 
 const AUTO_ROLE_REASON = "elkin auto-assign role";
 
@@ -64,12 +65,16 @@ export function computeGatewayIntents(
 
   let needsAuditLogs = false;
   let needsInviteLogs = false;
+  let needsVoiceStates = false;
   for (const cfg of botConfigsByGuild.values()) {
     if (hasNonEmptyString(cfg.logChannel)) {
       needsAuditLogs = true;
     }
     if (hasNonEmptyString(cfg.inviteLogChannel)) {
       needsInviteLogs = true;
+    }
+    if ((cfg.voiceCreators?.length ?? 0) > 0) {
+      needsVoiceStates = true;
     }
   }
 
@@ -81,6 +86,9 @@ export function computeGatewayIntents(
   }
   if (needsInviteLogs) {
     intents.push(GatewayIntentBits.GuildInvites);
+  }
+  if (needsVoiceStates) {
+    intents.push(GatewayIntentBits.GuildVoiceStates);
   }
 
   return intents;
@@ -169,7 +177,8 @@ export async function runBot(
   const configuredGuildId = opts.guild
     ? resolveConfiguredGuildId(process.env, opts.guild)
     : process.env.DISCORD_GUILD_ID?.trim() || undefined;
-  const botConfigsByGuild = await loadRuntimeGuildBotConfigs(opts.configsDir);
+  const { botConfigsByGuild, managedChannelIdsByGuild } =
+    await loadRuntimeGuildConfigs(opts.configsDir);
 
   const rest = createRestClient(token);
   const inviteTracker = new InviteTracker();
@@ -186,10 +195,41 @@ export async function runBot(
     },
   });
 
+  const tempVoice = new TempVoiceManager({
+    botConfigsByGuild,
+    managedChannelIdsByGuild,
+    isShuttingDown: () => shutdown.isShuttingDown(),
+  });
+
   const shutdown = createShutdownController({
-    destroy: () => client.destroy(),
+    destroy: async () => {
+      tempVoice.dispose();
+      await client.destroy();
+    },
     exit: (code) => process.exit(code),
   });
+
+  const reconcileGuildTempVoice = async (
+    guild: Guild,
+    trigger: string,
+  ): Promise<void> => {
+    if (shutdown.isShuttingDown()) return;
+    if (configuredGuildId && guild.id !== configuredGuildId) return;
+    const cfg = botConfigsByGuild.get(guild.id);
+    if ((cfg?.voiceCreators?.length ?? 0) === 0) return;
+
+    try {
+      const summary = await tempVoice.reconcileGuild(guild);
+      console.log(
+        `reconciled temp voice channels (${trigger}) in ${guild.name} (${guild.id}): active=${summary.tracked} swept=${summary.deleted}`,
+      );
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(
+        `temp voice reconcile error (${trigger}, ${guild.id}): ${message}`,
+      );
+    }
+  };
 
   client.once(Events.ClientReady, async (readyClient) => {
     if (shutdown.isShuttingDown()) return;
@@ -237,6 +277,8 @@ export async function runBot(
           );
         }
       }
+
+      await reconcileGuildTempVoice(guild, "startup");
 
       try {
         await guild.roles.fetch();
@@ -513,6 +555,37 @@ export async function runBot(
       console.error(
         `failed to log member leave (${member.guild.id}): ${message}`,
       );
+    }
+  });
+
+  client.on(Events.ChannelDelete, (channel) => {
+    if (!("guildId" in channel) || !channel.guildId) return;
+    if (configuredGuildId && channel.guildId !== configuredGuildId) return;
+    tempVoice.handleChannelDelete(channel.guildId, channel.id);
+  });
+
+  client.on(Events.GuildAvailable, async (guild) => {
+    await reconcileGuildTempVoice(guild, "guild_available");
+  });
+
+  client.on(Events.ShardResume, async (shardId) => {
+    if (shutdown.isShuttingDown()) return;
+    for (const guild of client.guilds.cache.values()) {
+      if (shutdown.isShuttingDown()) return;
+      await reconcileGuildTempVoice(guild, `shard_resume:${shardId}`);
+    }
+  });
+
+  client.on(Events.VoiceStateUpdate, async (oldState, newState) => {
+    const guildId = newState.guild?.id ?? oldState.guild?.id;
+    if (!guildId) return;
+    if (configuredGuildId && guildId !== configuredGuildId) return;
+
+    try {
+      await tempVoice.handleVoiceStateUpdate(oldState, newState);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`voiceStateUpdate error (${guildId}): ${message}`);
     }
   });
 

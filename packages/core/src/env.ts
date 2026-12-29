@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { GuildBotConfig } from "./types.ts";
+import type { GuildBotConfig, VoiceCreatorConfig } from "./types.ts";
 
 export interface ResolveEnvOptions {
   homeDir?: string;
@@ -45,6 +45,42 @@ export function getConfigDir(
   return join(home, ".config", "elkin");
 }
 
+function parseVoiceCreators(raw: unknown): VoiceCreatorConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: VoiceCreatorConfig[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.lobbyChannel !== "string" || !r.lobbyChannel.trim()) continue;
+    const rule: VoiceCreatorConfig = { lobbyChannel: r.lobbyChannel.trim() };
+    if (typeof r.category === "string" || r.category === null) {
+      rule.category =
+        typeof r.category === "string" ? r.category.trim() || null : null;
+    }
+    if (typeof r.nameTemplate === "string" && r.nameTemplate.trim()) {
+      rule.nameTemplate = r.nameTemplate;
+    }
+    if (
+      typeof r.userLimit === "number" &&
+      Number.isInteger(r.userLimit) &&
+      r.userLimit >= 0 &&
+      r.userLimit <= 99
+    ) {
+      rule.userLimit = r.userLimit;
+    }
+    if (
+      typeof r.bitrate === "number" &&
+      Number.isInteger(r.bitrate) &&
+      r.bitrate >= 8_000 &&
+      r.bitrate <= 384_000
+    ) {
+      rule.bitrate = r.bitrate;
+    }
+    out.push(rule);
+  }
+  return out;
+}
+
 function parseGuildProfile(raw: unknown): GuildProfile | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Record<string, unknown>;
@@ -73,6 +109,10 @@ function parseGuildProfile(raw: unknown): GuildProfile | undefined {
       typeof r.inviteLogChannel === "string"
         ? r.inviteLogChannel.trim() || null
         : null;
+  }
+  const voiceCreators = parseVoiceCreators(r.voiceCreators);
+  if (voiceCreators !== undefined) {
+    profile.voiceCreators = voiceCreators;
   }
   return profile;
 }
