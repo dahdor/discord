@@ -30,6 +30,7 @@ import { runBot } from "./bot.ts";
 import { getStringFlag, parseArgs, parseSayCommand } from "./cli.ts";
 import { syncGuildSlashCommands } from "./commands.ts";
 import { loadServerConfig } from "./config-loader.ts";
+import { parseWatchCommand, runWatch, WATCH_HELP } from "./watch.ts";
 
 const DEFAULT_SCHEMA_URL =
   "https://raw.githubusercontent.com/dahdor/elkin/main/schema/server.schema.json";
@@ -61,6 +62,8 @@ function printHelp(): void {
       "                                                     Send a plain message (or native reply) as elkin",
       "  elkin embed <channel> <title> <body...> [--color <#hex>] [-g <alias|id>]",
       "                                                     Send a branded embed as elkin",
+      "  elkin watch [--channel <ch>...] [--events <list>] [--after <message-id>] [--once] [--debounce <seconds>] [--max-wait <seconds>] [--include-bots] [--timeout <seconds>] [-g <alias|id>]",
+      "                                                     Stream live guild messages/member events as NDJSON",
       "  elkin commands sync [-g <alias|id>]                Register /say, /embed, and /status slash commands",
       "",
       "Server-as-Code:",
@@ -87,11 +90,17 @@ async function readStdinToken(): Promise<string> {
 export async function main(
   argv: string[] = process.argv.slice(2),
 ): Promise<void> {
-  const { positional, flags } = parseArgs(argv);
+  const parsed = parseArgs(argv);
+  const { positional, flags } = parsed;
   const cmd = positional[0];
 
   if (flags.has("--check") && (!cmd || cmd === "run")) {
     console.log("elkin check ok");
+    return;
+  }
+
+  if (cmd === "watch" && (flags.has("--help") || flags.has("-h"))) {
+    console.log(WATCH_HELP);
     return;
   }
 
@@ -148,6 +157,7 @@ export async function main(
 
   const parsedSay =
     cmd === "say" ? parseSayCommand(positional, flags) : undefined;
+  const parsedWatch = cmd === "watch" ? parseWatchCommand(parsed) : undefined;
 
   const token = requireDiscordToken();
   const rest = createRestClient(token);
@@ -261,6 +271,17 @@ export async function main(
     console.log(
       `Sent embed ${msg.id} to ${formatChannelPath(live.channels, channel)} (${channel.id})`,
     );
+    return;
+  }
+
+  if (cmd === "watch" && parsedWatch) {
+    const { guildId } = await resolveTarget();
+    await runWatch({
+      ...parsedWatch,
+      token,
+      rest,
+      guildId,
+    });
     return;
   }
 

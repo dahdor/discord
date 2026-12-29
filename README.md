@@ -23,6 +23,16 @@ Gateway intents are requested dynamically from the loaded guild configs (`Guilds
 
 Pass `--configs <dir>` (or set `ELKIN_CONFIGS_DIR`) to load per-guild config files for every server the bot manages.
 
+## Watching live events (`elkin watch`)
+
+`elkin watch` streams live Discord guild events as pure NDJSON on `stdout` (all diagnostics and errors go to `stderr`), making it easy to pipe into `jq` or agent/automation workflows:
+
+- **Events (`--events`):** comma-separated subset of `messages,members` (default: `messages`). Emits `message`, `member_join`, and `member_roles_added` (when 1+ roles are added to a member).
+- **Channel filters (`--channel`):** repeatable and/or comma-separated (`--channel community/general --channel staff/logs` or `--channel general,logs`), resolved upfront via REST before connecting to the Gateway.
+- **Lossless catch-up (`--after <message-id>`):** buffers live Gateway messages while fetching missed messages via REST (`?after=<id>&limit=100`), deduplicates, sorts oldest-to-newest, flushes buffered live messages, and streams seamlessly. Requires `--channel` and `messages` in `--events`.
+- **Automation flags:** `--once` exits `0` after the first matching event; combine with `--debounce <seconds>` to keep emitting bursts until `<seconds>` of quiet before exiting `0`, and `--max-wait <seconds>` to enforce a hard ceiling from the first matching event so continuous chatter still exits `0`. `--timeout <seconds>` destroys the client and exits `124` on expiry; `--include-bots` includes bot and self events (ignored by default).
+- **Minimal Gateway footprint:** requests only the intents required for `--events` (`Guilds`, plus `GuildMessages` + `MessageContent` for `messages`, and `GuildMembers` for `members`) and does not set bot presence.
+
 ## Sync guardrails
 
 - Updates bind by Snowflake ID, so renaming or moving a channel sends `PATCH /channels/{id}` and preserves message history.
@@ -75,6 +85,7 @@ elkin guilds
 elkin status [-g <alias|id>]
 elkin say community/general "hello" [--reply-to <message-id>] [--no-ping] [-g <alias|id>]
 elkin embed staff/logs "Heads up" "Maintenance tonight" [--color "#7E162B"] [-g <alias|id>]
+elkin watch [-g <alias|id>] [--channel <ch>...] [--events <list>] [--after <message-id>] [--once] [--debounce <seconds>] [--max-wait <seconds>] [--include-bots] [--timeout <seconds>]
 elkin commands sync [-g <alias|id>]
 
 # Server-as-code (resolves alias, --config, server.json/server.ts upward, or default profile)

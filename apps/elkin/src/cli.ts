@@ -1,6 +1,7 @@
 export interface ParsedArgs {
   positional: string[];
   flags: Map<string, string | true>;
+  multiFlags: Map<string, string[]>;
 }
 
 export const VALUE_FLAGS = new Set([
@@ -13,7 +14,15 @@ export const VALUE_FLAGS = new Set([
   "--color",
   "--token",
   "--reply-to",
+  "--channel",
+  "--events",
+  "--after",
+  "--timeout",
+  "--debounce",
+  "--max-wait",
 ]);
+
+const NUMERIC_VALUE_FLAGS = new Set(["--timeout", "--debounce", "--max-wait"]);
 
 export const SNOWFLAKE_RE = /^\d{17,20}$/;
 
@@ -40,17 +49,26 @@ export interface ParsedSayCommand {
 export function parseArgs(argv: string[]): ParsedArgs {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
+  const multiFlags = new Map<string, string[]>();
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!arg) continue;
     if (VALUE_FLAGS.has(arg)) {
       const next = argv[i + 1];
-      if (!next || next.startsWith("-")) {
+      const isNegativeNumericValue =
+        NUMERIC_VALUE_FLAGS.has(arg) && next !== undefined && /^-\d/.test(next);
+      if (!next || (next.startsWith("-") && !isNegativeNumericValue)) {
         throw new Error(`Flag ${arg} requires a value`);
       }
       const key = arg === "-g" ? "--guild" : arg;
       flags.set(key, next);
+      const existing = multiFlags.get(key);
+      if (existing) {
+        existing.push(next);
+      } else {
+        multiFlags.set(key, [next]);
+      }
       i += 1;
       continue;
     }
@@ -61,7 +79,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     positional.push(arg);
   }
 
-  return { positional, flags };
+  return { positional, flags, multiFlags };
 }
 
 export function getStringFlag(
@@ -70,6 +88,13 @@ export function getStringFlag(
 ): string | undefined {
   const val = flags.get(name);
   return typeof val === "string" ? val : undefined;
+}
+
+export function getStringListFlag(
+  multiFlags: Map<string, string[]>,
+  name: string,
+): string[] {
+  return multiFlags.get(name) ?? [];
 }
 
 export function buildSayPayload(options: SayPayloadOptions): SayMessagePayload {
