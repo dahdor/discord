@@ -209,6 +209,28 @@ export async function runBot(
     exit: (code) => process.exit(code),
   });
 
+  const reconcileGuildTempVoice = async (
+    guild: Guild,
+    trigger: string,
+  ): Promise<void> => {
+    if (shutdown.isShuttingDown()) return;
+    if (configuredGuildId && guild.id !== configuredGuildId) return;
+    const cfg = botConfigsByGuild.get(guild.id);
+    if ((cfg?.voiceCreators?.length ?? 0) === 0) return;
+
+    try {
+      const summary = await tempVoice.reconcileGuild(guild);
+      console.log(
+        `reconciled temp voice channels (${trigger}) in ${guild.name} (${guild.id}): active=${summary.tracked} swept=${summary.deleted}`,
+      );
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(
+        `temp voice reconcile error (${trigger}, ${guild.id}): ${message}`,
+      );
+    }
+  };
+
   client.once(Events.ClientReady, async (readyClient) => {
     if (shutdown.isShuttingDown()) return;
     console.log(
@@ -256,17 +278,7 @@ export async function runBot(
         }
       }
 
-      if ((cfg?.voiceCreators?.length ?? 0) > 0) {
-        try {
-          const summary = await tempVoice.reconcileGuild(guild);
-          console.log(
-            `reconciled temp voice channels in ${guild.name} (${guild.id}): active=${summary.tracked} swept=${summary.deleted}`,
-          );
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          console.error(`temp voice reconcile error (${guild.id}): ${message}`);
-        }
-      }
+      await reconcileGuildTempVoice(guild, "startup");
 
       try {
         await guild.roles.fetch();
@@ -543,6 +555,24 @@ export async function runBot(
       console.error(
         `failed to log member leave (${member.guild.id}): ${message}`,
       );
+    }
+  });
+
+  client.on(Events.ChannelDelete, (channel) => {
+    if (!("guildId" in channel) || !channel.guildId) return;
+    if (configuredGuildId && channel.guildId !== configuredGuildId) return;
+    tempVoice.handleChannelDelete(channel.guildId, channel.id);
+  });
+
+  client.on(Events.GuildAvailable, async (guild) => {
+    await reconcileGuildTempVoice(guild, "guild_available");
+  });
+
+  client.on(Events.ShardResume, async (shardId) => {
+    if (shutdown.isShuttingDown()) return;
+    for (const guild of client.guilds.cache.values()) {
+      if (shutdown.isShuttingDown()) return;
+      await reconcileGuildTempVoice(guild, `shard_resume:${shardId}`);
     }
   });
 

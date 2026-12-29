@@ -60,10 +60,20 @@ function parseVoiceCreators(raw: unknown): VoiceCreatorConfig[] | undefined {
     if (typeof r.nameTemplate === "string" && r.nameTemplate.trim()) {
       rule.nameTemplate = r.nameTemplate;
     }
-    if (typeof r.userLimit === "number" && Number.isInteger(r.userLimit)) {
+    if (
+      typeof r.userLimit === "number" &&
+      Number.isInteger(r.userLimit) &&
+      r.userLimit >= 0 &&
+      r.userLimit <= 99
+    ) {
       rule.userLimit = r.userLimit;
     }
-    if (typeof r.bitrate === "number" && Number.isInteger(r.bitrate)) {
+    if (
+      typeof r.bitrate === "number" &&
+      Number.isInteger(r.bitrate) &&
+      r.bitrate >= 8_000 &&
+      r.bitrate <= 384_000
+    ) {
       rule.bitrate = r.bitrate;
     }
     out.push(rule);

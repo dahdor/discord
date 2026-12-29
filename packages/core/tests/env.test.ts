@@ -211,6 +211,63 @@ describe("env & user config resolution", () => {
     }
   });
 
+  test("rejects out-of-range userLimit and bitrate in user config voiceCreators while accepting schema bounds", () => {
+    const home = mkdtempSync(join(tmpdir(), "elkin-vc-bounds-test-"));
+    try {
+      const configDir = join(home, ".config", "elkin");
+      mkdirSync(configDir, { recursive: true });
+      writeFileSync(
+        join(configDir, "config.json"),
+        JSON.stringify({
+          guilds: {
+            test: {
+              guildId: "100000000000000001",
+              voiceCreators: [
+                {
+                  lobbyChannel: "gaming/min-valid",
+                  userLimit: 0,
+                  bitrate: 8_000,
+                },
+                {
+                  lobbyChannel: "gaming/max-valid",
+                  userLimit: 99,
+                  bitrate: 384_000,
+                },
+                {
+                  lobbyChannel: "gaming/too-low",
+                  userLimit: -1,
+                  bitrate: 7_999,
+                },
+                {
+                  lobbyChannel: "gaming/too-high",
+                  userLimit: 100,
+                  bitrate: 384_001,
+                },
+                {
+                  lobbyChannel: "gaming/non-int",
+                  userLimit: 4.5,
+                  bitrate: 64_000.5,
+                },
+              ],
+            },
+          },
+        }),
+        "utf8",
+      );
+
+      const cfg = loadUserConfig({}, { homeDir: home });
+      expect(cfg.guilds?.test?.voiceCreators).toEqual([
+        { lobbyChannel: "gaming/min-valid", userLimit: 0, bitrate: 8_000 },
+        { lobbyChannel: "gaming/max-valid", userLimit: 99, bitrate: 384_000 },
+        { lobbyChannel: "gaming/too-low" },
+        { lobbyChannel: "gaming/too-high" },
+        { lobbyChannel: "gaming/non-int" },
+      ]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("throws cleanly when token is absent", () => {
     const home = mkdtempSync(join(tmpdir(), "elkin-empty-test-"));
     try {

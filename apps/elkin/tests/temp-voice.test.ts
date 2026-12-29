@@ -803,4 +803,213 @@ describe("TempVoiceManager", () => {
     );
     expect(fx.createdRequests).toHaveLength(0);
   });
+
+  test("handleChannelDelete cancels armed grace timers and clears tracking with zero spurious DELETE calls", async () => {
+    const fx = createFakeGuild();
+    const { manager, errors } = makeManager(
+      fx.guildId,
+      [{ lobbyChannel: "gaming/crear-vc" }],
+      { graceMs: 40 },
+    );
+
+    const alice = fx.makeMember("700000000000000001", "Alice");
+    const join = fx.setUserChannel(alice, fx.lobby.id);
+    await manager.handleVoiceStateUpdate(join.oldState, join.newState);
+    const tempVc = fx.createdChannels[0]!;
+    await manager.handleVoiceStateUpdate(
+      { id: alice.id, guild: fx.guild, channelId: fx.lobby.id, member: alice },
+      { id: alice.id, guild: fx.guild, channelId: tempVc.id, member: alice },
+    );
+
+    let deleteCalls = 0;
+    const origDelete = tempVc.delete;
+    tempVc.delete = async (reason?: string) => {
+      deleteCalls += 1;
+      await origDelete?.(reason);
+    };
+
+    // Alice leaves -> grace timer armed
+    const leave = fx.setUserChannel(alice, null);
+    await manager.handleVoiceStateUpdate(leave.oldState, leave.newState);
+    expect(manager.getPendingDeleteCount()).toBe(1);
+    expect(manager.getActiveTempChannelIds(fx.guildId).has(tempVc.id)).toBe(
+      true,
+    );
+
+    // Channel manually deleted by an admin before the grace timer fires
+    fx.channels.delete(tempVc.id);
+    manager.handleChannelDelete(fx.guildId, tempVc.id);
+
+    expect(manager.getPendingDeleteCount()).toBe(0);
+    expect(manager.getActiveTempChannelIds(fx.guildId).has(tempVc.id)).toBe(
+      false,
+    );
+
+    await Bun.sleep(60);
+    expect(deleteCalls).toBe(0);
+    expect(tempVc.deletedReasons).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test("reconcileGuild spares an in-flight newly-created temp VC and cancels stale timers before sweeping empty orphans", async () => {
+    let releaseMove!: () => void;
+    let moveStarted!: () => void;
+    const moveStartedPromise = new Promise<void>((resolve) => {
+      moveStarted = resolve;
+    });
+    const moveGate = new Promise<void>((resolve) => {
+      releaseMove = resolve;
+    });
+
+    const fxHolder: { current?: ReturnType<typeof createFakeGuild> } = {};
+    const fx = createFakeGuild({
+      onMove: async (member, channelId) => {
+        moveStarted();
+        await moveGate;
+        fxHolder.current?.setUserChannel(member, channelId);
+      },
+    });
+    fxHolder.current = fx;
+
+    const { manager } = makeManager(
+      fx.guildId,
+      [{ lobbyChannel: "gaming/crear-vc" }],
+      { graceMs: 50 },
+    );
+
+    // Also create a second empty orphan temp VC with an armed grace timer
+    const staleOrphan = fx.addChannel(
+      makeFakeChannel({
+        id: "200000000000000088",
+        name: "stale-with-timer",
+        type: ChannelType.GuildVoice,
+        parentId: fx.category.id,
+        overwrites: [
+          makeOverwrite(
+            "700000000000000002",
+            MEMBER_OVERWRITE_TYPE,
+            CREATOR_TEMP_VOICE_PERMS,
+          ),
+        ],
+      }),
+    );
+    const bob = fx.makeMember("700000000000000002", "Bob");
+    const bobJoin = fx.setUserChannel(bob, staleOrphan.id);
+    await manager.handleVoiceStateUpdate(bobJoin.oldState, bobJoin.newState);
+    const bobLeave = fx.setUserChannel(bob, null);
+    await manager.handleVoiceStateUpdate(bobLeave.oldState, bobLeave.newState);
+    expect(manager.getPendingDeleteCount()).toBe(1);
+
+    // Alice joins lobby -> temp VC is created, now paused mid-move
+    const alice = fx.makeMember("700000000000000001", "Alice");
+    const join = fx.setUserChannel(alice, fx.lobby.id);
+    const joinPromise = manager.handleVoiceStateUpdate(
+      join.oldState,
+      join.newState,
+    );
+
+    await moveStartedPromise;
+    const inFlightVc = fx.createdChannels[0]!;
+    expect(fx.channels.has(inFlightVc.id)).toBe(true);
+
+    // Reconcile runs right while Alice's newly-created VC is still empty & mid-move
+    const summary = await manager.reconcileGuild(fx.guild);
+    expect(summary).toEqual({ tracked: 1, deleted: 1 });
+    expect(fx.channels.has(inFlightVc.id)).toBe(true);
+    expect(inFlightVc.deletedReasons).toEqual([]);
+    expect(manager.getActiveTempChannelIds(fx.guildId).has(inFlightVc.id)).toBe(
+      true,
+    );
+    // Stale orphan was swept and its pending grace timer was canceled
+    expect(fx.channels.has(staleOrphan.id)).toBe(false);
+    expect(manager.getPendingDeleteCount()).toBe(0);
+
+    // Finish the move and ensure subsequent leave cleans up cleanly
+    releaseMove();
+    await joinPromise;
+    await manager.handleVoiceStateUpdate(
+      { id: alice.id, guild: fx.guild, channelId: fx.lobby.id, member: alice },
+      {
+        id: alice.id,
+        guild: fx.guild,
+        channelId: inFlightVc.id,
+        member: alice,
+      },
+    );
+    expect(fx.channels.has(inFlightVc.id)).toBe(true);
+    expect(manager.getActiveTempChannelIds(fx.guildId).has(inFlightVc.id)).toBe(
+      true,
+    );
+
+    const aliceLeave = fx.setUserChannel(alice, null);
+    await manager.handleVoiceStateUpdate(
+      aliceLeave.oldState,
+      aliceLeave.newState,
+    );
+    await Bun.sleep(70);
+    expect(fx.channels.has(inFlightVc.id)).toBe(false);
+    expect(inFlightVc.deletedReasons).toEqual([TEMP_VOICE_DELETE_EMPTY_REASON]);
+  });
+
+  test("uses guild.voiceStates.cache to prevent deleting occupied temp VCs when channel.members.size is 0 due to uncached members", async () => {
+    const fx = createFakeGuild();
+    const { manager } = makeManager(
+      fx.guildId,
+      [{ lobbyChannel: "gaming/crear-vc" }],
+      { graceMs: 0 },
+    );
+
+    const alice = fx.makeMember("700000000000000001", "Alice");
+    const join = fx.setUserChannel(alice, fx.lobby.id);
+    await manager.handleVoiceStateUpdate(join.oldState, join.newState);
+    const tempVc = fx.createdChannels[0]!;
+    await manager.handleVoiceStateUpdate(
+      { id: alice.id, guild: fx.guild, channelId: fx.lobby.id, member: alice },
+      { id: alice.id, guild: fx.guild, channelId: tempVc.id, member: alice },
+    );
+
+    // Simulate an uncached GuildMember in tempVc:
+    // guild.voiceStates.cache has the user, but channel.members.size is 0 and occupancy map didn't see them join.
+    fx.voiceStates.set("700000000000000099", {
+      id: "700000000000000099",
+      channelId: tempVc.id,
+    });
+    tempVc.membersMap.clear();
+
+    // Alice leaves -> occupancyByGuild drops to 0 and channel.members.size === 0,
+    // yet guild.voiceStates.cache still shows the uncached member -> MUST NOT delete!
+    const aliceLeave = fx.setUserChannel(alice, null);
+    await manager.handleVoiceStateUpdate(
+      aliceLeave.oldState,
+      aliceLeave.newState,
+    );
+    expect(tempVc.members.size).toBe(0);
+    expect(fx.channels.has(tempVc.id)).toBe(true);
+    expect(tempVc.deletedReasons).toEqual([]);
+
+    // Reconcile also sees guild.voiceStates.cache and preserves the channel despite channel.members.size === 0
+    const summary = await manager.reconcileGuild(fx.guild);
+    expect(summary).toEqual({ tracked: 1, deleted: 0 });
+    expect(fx.channels.has(tempVc.id)).toBe(true);
+    expect(tempVc.deletedReasons).toEqual([]);
+
+    // Once the uncached member disconnects from voiceStates, the channel is deleted
+    fx.voiceStates.delete("700000000000000099");
+    await manager.handleVoiceStateUpdate(
+      {
+        id: "700000000000000099",
+        guild: fx.guild,
+        channelId: tempVc.id,
+        member: null,
+      },
+      {
+        id: "700000000000000099",
+        guild: fx.guild,
+        channelId: null,
+        member: null,
+      },
+    );
+    expect(fx.channels.has(tempVc.id)).toBe(false);
+    expect(tempVc.deletedReasons).toEqual([TEMP_VOICE_DELETE_EMPTY_REASON]);
+  });
 });

@@ -104,7 +104,7 @@ export interface TempVoiceGuildLike {
       options: TempVoiceCreateChannelOptions,
     ) => Promise<TempVoiceRuntimeChannel>;
   };
-  voiceStates: {
+  voiceStates?: {
     cache: {
       values: () => IterableIterator<{
         id: Snowflake;
@@ -177,6 +177,24 @@ function getCachedMemberCount(
   }
   const maybeSize = (channel.members as { size?: unknown }).size;
   return typeof maybeSize === "number" ? maybeSize : 0;
+}
+
+function getLiveVoiceStateCount(
+  guild: TempVoiceGuildLike,
+  channelId: Snowflake,
+  channel?: TempVoiceRuntimeChannel,
+): number {
+  const voiceStatesCache = guild.voiceStates?.cache;
+  if (voiceStatesCache) {
+    let count = 0;
+    for (const vs of voiceStatesCache.values()) {
+      if (vs.channelId === channelId) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+  return getCachedMemberCount(channel);
 }
 
 function collectRoleOverwrites(
@@ -252,6 +270,7 @@ export class TempVoiceManager {
     Set<Snowflake>
   >();
   private readonly inFlightUsers = new Set<string>();
+  private readonly inFlightCreatedChannels = new Set<Snowflake>();
   private readonly lastCreatedAtByUser = new Map<string, number>();
   private readonly pendingDeletes = new Map<
     Snowflake,
@@ -387,7 +406,7 @@ export class TempVoiceManager {
       return false;
     }
 
-    if (getCachedMemberCount(channel) > 0) {
+    if (getLiveVoiceStateCount(guild, channelId, channel) > 0) {
       return false;
     }
 
@@ -432,7 +451,7 @@ export class TempVoiceManager {
 
     // Rebuild live occupancy from Discord voice state cache
     const guildOccupancy = new Map<Snowflake, Set<Snowflake>>();
-    for (const vs of guild.voiceStates.cache.values()) {
+    for (const vs of guild.voiceStates?.cache.values() ?? []) {
       if (!vs.channelId || !vs.id) continue;
       let members = guildOccupancy.get(vs.channelId);
       if (!members) {
@@ -444,11 +463,19 @@ export class TempVoiceManager {
     this.occupancyByGuild.set(guild.id, guildOccupancy);
 
     const { targetCategoryIds, protectedIds } = this.resolveGuildContext(guild);
+    const prevActive = this.activeTempChannelsByGuild.get(guild.id);
     const activeTempChannels = new Set<Snowflake>();
     this.activeTempChannelsByGuild.set(guild.id, activeTempChannels);
+    if (prevActive) {
+      for (const id of prevActive) {
+        if (this.inFlightCreatedChannels.has(id)) {
+          activeTempChannels.add(id);
+        }
+      }
+    }
 
     if (targetCategoryIds.size === 0) {
-      return { tracked: 0, deleted: 0 };
+      return { tracked: activeTempChannels.size, deleted: 0 };
     }
 
     let tracked = 0;
@@ -456,6 +483,12 @@ export class TempVoiceManager {
 
     for (const channel of guild.channels.cache.values()) {
       if (this.isStopped()) break;
+      if (this.inFlightCreatedChannels.has(channel.id)) {
+        activeTempChannels.add(channel.id);
+        tracked += 1;
+        continue;
+      }
+
       const liveChannel = toLiveChannel(channel);
       if (
         !isEphemeralTempVoiceChannel(
@@ -469,16 +502,18 @@ export class TempVoiceManager {
 
       const occupantCount = Math.max(
         guildOccupancy.get(channel.id)?.size ?? 0,
-        getCachedMemberCount(channel),
+        getLiveVoiceStateCount(guild, channel.id, channel),
       );
 
       if (occupantCount === 0) {
+        this.cancelPendingDelete(channel.id);
         const ok = await this.safeDeleteChannel(
           channel,
           TEMP_VOICE_DELETE_EMPTY_REASON,
         );
         if (ok) deleted += 1;
       } else {
+        this.cancelPendingDelete(channel.id);
         activeTempChannels.add(channel.id);
         tracked += 1;
       }
@@ -547,8 +582,8 @@ export class TempVoiceManager {
       };
 
       created = await guild.channels.create(createOptions);
-      const activeTempChannels = this.getGuildActiveTempChannels(guild.id);
-      activeTempChannels.add(created.id);
+      this.inFlightCreatedChannels.add(created.id);
+      this.getGuildActiveTempChannels(guild.id).add(created.id);
 
       // If the creator already left the lobby while channel creation was in flight, clean up immediately.
       const stillInLobby =
@@ -557,13 +592,14 @@ export class TempVoiceManager {
       if (!stillInLobby) {
         if (
           this.getOccupancyCount(guild.id, created.id) === 0 &&
-          getCachedMemberCount(created) === 0
+          getLiveVoiceStateCount(guild, created.id, created) === 0
         ) {
+          this.cancelPendingDelete(created.id);
           await this.safeDeleteChannel(
             created,
             TEMP_VOICE_DELETE_ORPHAN_REASON,
           );
-          activeTempChannels.delete(created.id);
+          this.activeTempChannelsByGuild.get(guild.id)?.delete(created.id);
         }
         return;
       }
@@ -577,13 +613,14 @@ export class TempVoiceManager {
         );
         if (
           this.getOccupancyCount(guild.id, created.id) === 0 &&
-          getCachedMemberCount(created) === 0
+          getLiveVoiceStateCount(guild, created.id, created) === 0
         ) {
+          this.cancelPendingDelete(created.id);
           await this.safeDeleteChannel(
             created,
             TEMP_VOICE_DELETE_ORPHAN_REASON,
           );
-          activeTempChannels.delete(created.id);
+          this.activeTempChannelsByGuild.get(guild.id)?.delete(created.id);
         }
         return;
       }
@@ -594,12 +631,13 @@ export class TempVoiceManager {
         this.getOccupancyCount(guild.id, created.id) > 0;
       if (!inCreated) {
         if (member.voice.channelId !== target.lobbyChannelId) {
-          if (getCachedMemberCount(created) === 0) {
+          if (getLiveVoiceStateCount(guild, created.id, created) === 0) {
+            this.cancelPendingDelete(created.id);
             await this.safeDeleteChannel(
               created,
               TEMP_VOICE_DELETE_ORPHAN_REASON,
             );
-            activeTempChannels.delete(created.id);
+            this.activeTempChannelsByGuild.get(guild.id)?.delete(created.id);
           }
         } else if (this.graceMs > 0) {
           // Gateway VOICE_STATE_UPDATE(lobby -> created) has not arrived yet; schedule a safety grace check
@@ -612,11 +650,19 @@ export class TempVoiceManager {
       this.error(
         `[temp-voice:${guild.id}] failed to create temp voice channel for ${member.id}: ${msg}`,
       );
-      if (created && this.getOccupancyCount(guild.id, created.id) === 0) {
+      if (
+        created &&
+        this.getOccupancyCount(guild.id, created.id) === 0 &&
+        getLiveVoiceStateCount(guild, created.id, created) === 0
+      ) {
+        this.cancelPendingDelete(created.id);
         await this.safeDeleteChannel(created, TEMP_VOICE_DELETE_ORPHAN_REASON);
-        this.getGuildActiveTempChannels(guild.id).delete(created.id);
+        this.activeTempChannelsByGuild.get(guild.id)?.delete(created.id);
       }
     } finally {
+      if (created) {
+        this.inFlightCreatedChannels.delete(created.id);
+      }
       this.inFlightUsers.delete(userKey);
     }
   }
@@ -697,6 +743,13 @@ export class TempVoiceManager {
         await this.handleLobbyJoin(guild, matchedTarget, member);
       }
     }
+  }
+
+  handleChannelDelete(guildId: Snowflake, channelId: Snowflake): void {
+    this.cancelPendingDelete(channelId);
+    this.activeTempChannelsByGuild.get(guildId)?.delete(channelId);
+    this.occupancyByGuild.get(guildId)?.delete(channelId);
+    this.inFlightCreatedChannels.delete(channelId);
   }
 
   getActiveTempChannelIds(guildId: Snowflake): ReadonlySet<Snowflake> {

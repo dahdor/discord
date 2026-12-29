@@ -105,6 +105,7 @@ describe("resolveVoiceCreatorTargets", () => {
       channels,
       [
         { lobbyChannel: "gaming/missing" },
+        { lobbyChannel: "200000000000000011" },
         { lobbyChannel: "gaming/chat" },
         { lobbyChannel: "gaming/crear-vc", category: "nonexistent" },
       ],
@@ -112,10 +113,111 @@ describe("resolveVoiceCreatorTargets", () => {
     );
 
     expect(resolved).toEqual([]);
-    expect(warnings).toHaveLength(3);
+    expect(warnings).toHaveLength(4);
     expect(warnings[0]).toContain("missing");
     expect(warnings[1]).toContain("not a voice channel");
-    expect(warnings[2]).toContain("nonexistent");
+    expect(warnings[2]).toContain("chat");
+    expect(warnings[3]).toContain("nonexistent");
+  });
+
+  test("ignores ephemeral temp VCs renamed to match the lobby name", () => {
+    const channels: LiveChannel[] = [
+      ...makeChannels(),
+      {
+        id: "200000000000000012",
+        type: ChannelType.GuildVoice,
+        name: "➕ crear vc",
+        parent_id: "200000000000000001",
+        position: 2,
+        permission_overwrites: [],
+      } as LiveChannel,
+      {
+        id: "200000000000000090",
+        type: ChannelType.GuildVoice,
+        name: "crear-vc",
+        parent_id: "200000000000000001",
+        position: 3,
+        permission_overwrites: [
+          {
+            id: "700000000000000001",
+            type: MEMBER_OVERWRITE_TYPE,
+            allow: "16",
+            deny: "0",
+          },
+        ],
+      } as LiveChannel,
+      {
+        id: "200000000000000091",
+        type: ChannelType.GuildVoice,
+        name: "crear vc",
+        parent_id: "200000000000000001",
+        position: 4,
+        permission_overwrites: [
+          {
+            id: "700000000000000002",
+            type: MEMBER_OVERWRITE_TYPE,
+            allow: "16",
+            deny: "0",
+          },
+        ],
+      } as LiveChannel,
+    ];
+    const warnings: string[] = [];
+
+    const resolved = resolveVoiceCreatorTargets(
+      channels,
+      [
+        { lobbyChannel: "gaming/crear-vc" },
+        { lobbyChannel: "gaming/crear vc" },
+      ],
+      (w) => warnings.push(w),
+    );
+
+    expect(warnings).toEqual([]);
+    expect(resolved).toHaveLength(2);
+    expect(resolved[0]?.lobbyChannelId).toBe("200000000000000010");
+    expect(resolved[1]?.lobbyChannelId).toBe("200000000000000012");
+  });
+
+  test("resolves voice lobby cleanly when a same-name text channel exists in the same category", () => {
+    const channels: LiveChannel[] = [
+      {
+        id: "200000000000000001",
+        type: ChannelType.GuildCategory,
+        name: "🎮 Gaming",
+        parent_id: null,
+        position: 0,
+        permission_overwrites: [],
+      } as LiveChannel,
+      {
+        id: "200000000000000020",
+        type: ChannelType.GuildText,
+        name: "vc",
+        parent_id: "200000000000000001",
+        position: 0,
+        permission_overwrites: [],
+      } as LiveChannel,
+      {
+        id: "200000000000000021",
+        type: ChannelType.GuildVoice,
+        name: "🔊 vc",
+        parent_id: "200000000000000001",
+        position: 1,
+        permission_overwrites: [],
+      } as LiveChannel,
+    ];
+    const warnings: string[] = [];
+
+    const resolved = resolveVoiceCreatorTargets(
+      channels,
+      [{ lobbyChannel: "gaming/vc" }, { lobbyChannel: "vc" }],
+      (w) => warnings.push(w),
+    );
+
+    expect(warnings).toEqual([]);
+    expect(resolved).toHaveLength(2);
+    expect(resolved[0]?.lobbyChannelId).toBe("200000000000000021");
+    expect(resolved[1]?.lobbyChannelId).toBe("200000000000000021");
   });
 });
 

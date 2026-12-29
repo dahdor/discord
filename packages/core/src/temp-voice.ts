@@ -42,6 +42,17 @@ function getParentId(
   return "parent_id" in channel ? (channel.parent_id ?? null) : null;
 }
 
+function hasMemberOverwrite(
+  channel: LiveChannel | TempVoiceChannelLike,
+): boolean {
+  const overwrites =
+    "permission_overwrites" in channel &&
+    Array.isArray(channel.permission_overwrites)
+      ? channel.permission_overwrites
+      : [];
+  return overwrites.some((ow) => ow.type === MEMBER_OVERWRITE_TYPE);
+}
+
 function resolveCategoryId(
   liveChannels: readonly LiveChannel[],
   rawCategory: string,
@@ -100,12 +111,21 @@ export function resolveVoiceCreatorTargets(
 ): ResolvedVoiceCreatorTarget[] {
   if (!voiceCreators || voiceCreators.length === 0) return [];
 
+  const nonEphemeralVoiceAndCategories = liveChannels.filter(
+    (c) =>
+      c.type === ChannelType.GuildCategory ||
+      (c.type === ChannelType.GuildVoice && !hasMemberOverwrite(c)),
+  );
   const resolved: ResolvedVoiceCreatorTarget[] = [];
 
   for (const rule of voiceCreators) {
+    const trimmedLobby = rule.lobbyChannel.trim();
+    const candidates = SNOWFLAKE_RE.test(trimmedLobby)
+      ? liveChannels
+      : nonEphemeralVoiceAndCategories;
     let lobbyChannel: LiveChannel;
     try {
-      lobbyChannel = resolveChannel(liveChannels, rule.lobbyChannel);
+      lobbyChannel = resolveChannel(candidates, rule.lobbyChannel);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       onWarn?.(
@@ -165,12 +185,7 @@ export function isEphemeralTempVoiceChannel(
 
   if (managedChannelIds.has(channel.id)) return false;
 
-  const overwrites =
-    "permission_overwrites" in channel &&
-    Array.isArray(channel.permission_overwrites)
-      ? channel.permission_overwrites
-      : [];
-  return overwrites.some((ow) => ow.type === MEMBER_OVERWRITE_TYPE);
+  return hasMemberOverwrite(channel);
 }
 
 export function formatTempVoiceName(

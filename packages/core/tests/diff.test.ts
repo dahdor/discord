@@ -408,4 +408,62 @@ describe("planServerChanges", () => {
       { kind: "channel", id: "200000000000000072", name: "rogue-text" },
     ]);
   });
+
+  test("ignores a temp VC renamed to match the lobby name and resolves lobby despite same-name text channel", () => {
+    const { config, live } = makeFixture();
+    // Rename declared text channel #chat -> #vc so both #vc (text) and vc (voice) coexist in general
+    config.channels[0]!.name = "vc";
+    live.channels[1]!.name = "vc";
+    // Rename declared voice lobby to "crear vc" and add a temp VC also named "crear vc"
+    config.channels.push({
+      id: "200000000000000004",
+      name: "crear vc",
+      type: ChannelType.GuildVoice,
+      category: "general",
+      position: 1,
+      bitrate: 64_000,
+      userLimit: 0,
+      nsfw: false,
+      overwrites: [],
+    });
+    live.channels.push({
+      id: "200000000000000004",
+      type: ChannelType.GuildVoice,
+      name: "crear vc",
+      parent_id: "200000000000000001",
+      position: 1,
+      bitrate: 64_000,
+      user_limit: 0,
+      nsfw: false,
+      permission_overwrites: [],
+    } as LiveChannel);
+
+    config.bot = {
+      voiceCreators: [
+        { lobbyChannel: "general/vc" },
+        { lobbyChannel: "general/crear vc" },
+      ],
+    };
+
+    // Active temp VC renamed to match the lobby name ("crear vc") -> must not cause ambiguity or drift
+    live.channels.push({
+      id: "200000000000000073",
+      type: ChannelType.GuildVoice,
+      name: "crear vc",
+      parent_id: "200000000000000001",
+      position: 5,
+      permission_overwrites: [
+        {
+          id: "700000000000000001",
+          type: MEMBER_OVERWRITE_TYPE,
+          allow: PermissionFlagsBits.ManageChannels.toString(),
+          deny: "0",
+        },
+      ],
+    } as LiveChannel);
+
+    const plan = planServerChanges(config, live);
+    expect(plan.actions).toEqual([]);
+    expect(plan.unmanaged).toEqual([]);
+  });
 });
