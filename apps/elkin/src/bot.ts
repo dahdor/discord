@@ -34,8 +34,10 @@ import {
 } from "./invites.ts";
 import {
   reconcileMembers,
-  resolveAutoRoleId,
+  resolveAutoRole,
   shouldAssignAutoRole,
+  type AutoRoleLookupGuild,
+  type ResolvedAutoRole,
 } from "./reconcile.ts";
 import { createShutdownController } from "./shutdown.ts";
 import { TempVoiceManager } from "./temp-voice.ts";
@@ -146,21 +148,31 @@ function toInviteSnapshot(invite: Invite): InviteSnapshot {
   };
 }
 
-function resolveGuildAutoRoleId(
-  guild: Guild,
+export function resolveGuildAutoRole(
+  guild: Pick<Guild, "id" | "roles"> | AutoRoleLookupGuild,
   botConfigs: Map<string, GuildBotConfig>,
-): string | undefined {
+  env: Record<string, string | undefined> = process.env,
+  warn: (message: string) => void = console.warn,
+): ResolvedAutoRole | undefined {
   const cfg = botConfigs.get(guild.id);
   // In multi-guild mode with explicit per-guild configs, only fall back to env auto-role
-  // if this guild has no config entry or left autoRole undefined.
+  // if this guild has no config entry.
   const configured = cfg ? (cfg.autoRole ?? null) : undefined;
-  return resolveAutoRoleId(
+  const roles: AutoRoleLookupGuild["roles"] =
+    "cache" in guild.roles
+      ? [...guild.roles.cache.values()].map((r) => ({
+          id: r.id,
+          name: r.name,
+          hoist: r.hoist,
+        }))
+      : guild.roles;
+  return resolveAutoRole(
     {
       id: guild.id,
-      roles: [...guild.roles.cache.values()],
+      roles,
     },
-    process.env,
-    console.warn,
+    env,
+    warn,
     configured,
   );
 }
@@ -282,9 +294,9 @@ export async function runBot(
 
       try {
         await guild.roles.fetch();
-        const autoRoleId = resolveGuildAutoRoleId(guild, botConfigsByGuild);
-        if (!autoRoleId) {
-          if (cfg?.autoRole !== null && cfg !== undefined) {
+        const autoRole = resolveGuildAutoRole(guild, botConfigsByGuild);
+        if (!autoRole) {
+          if (hasNonEmptyString(cfg?.autoRole)) {
             console.warn(
               `skipping startup auto-role sweep in ${guild.name} (${guild.id}): role "${cfg.autoRole}" not found`,
             );
@@ -306,7 +318,7 @@ export async function runBot(
 
           const summary = await reconcileMembers(
             snapshots,
-            autoRoleId,
+            autoRole,
             async (memberId, roleId) => {
               const member = fetched.get(memberId);
               if (!member) return;
@@ -460,20 +472,23 @@ export async function runBot(
   client.on(Events.GuildMemberAdd, async (member) => {
     if (configuredGuildId && member.guild.id !== configuredGuildId) return;
 
-    const autoRoleId = resolveGuildAutoRoleId(member.guild, botConfigsByGuild);
-    if (autoRoleId) {
-      const eligible = shouldAssignAutoRole({
-        id: member.id,
-        username: member.user.username,
-        isBot: member.user.bot,
-        pending: member.pending,
-        guildId: member.guild.id,
-        roleIds: [...member.roles.cache.keys()],
-      });
+    const autoRole = resolveGuildAutoRole(member.guild, botConfigsByGuild);
+    if (autoRole) {
+      const eligible = shouldAssignAutoRole(
+        {
+          id: member.id,
+          username: member.user.username,
+          isBot: member.user.bot,
+          pending: member.pending,
+          guildId: member.guild.id,
+          roleIds: [...member.roles.cache.keys()],
+        },
+        autoRole,
+      );
 
       if (eligible) {
         try {
-          await member.roles.add(autoRoleId, `${AUTO_ROLE_REASON} on join`);
+          await member.roles.add(autoRole.id, `${AUTO_ROLE_REASON} on join`);
           console.log(
             `assigned auto-role to ${member.user.username} (${member.id}) in ${member.guild.name}`,
           );
